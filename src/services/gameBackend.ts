@@ -491,7 +491,7 @@ export async function submitCorrectAnswer(
   basePoints: number
 ): Promise<{ team: Team; earnedPowerup: PowerupType | null; bonusReason: string | null }> {
   const code = normalizeRoomCode(rawCode);
-  const speedBonus = elapsedMs < 45_000;
+  const speedBonus = elapsedMs < 180_000;
   const teams = await getTeams(code);
   const current = teams.find((t) => t.id === teamId);
   if (!current) throw new Error('Equipo no encontrado');

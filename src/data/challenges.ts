@@ -1,25 +1,54 @@
-import type { ChallengeType, EsoLevel, RoomLevel } from '../types/astro';
+import type { ChallengeType, RoomLevel } from '../types/astro';
 
-export interface Challenge {
+export interface ChallengeStage {
   id: string;
-  level: EsoLevel;
   type: ChallengeType;
   title: string;
   prompt: string;
-  /** Clean math formula, cipher string, or featured clue */
   expression?: string;
-  /** Extra helper hint displayed subtly under expression */
   hint?: string;
-  inputMode: 'numeric' | 'text' | 'choice';
-  options?: string[];
-  /** For numeric/algebra (supports multiple valid roots, e.g. quadratic equations!) */
+  inputMode: 'numeric' | 'text';
   validNumbers?: number[];
-  /** For text/crypto/choice (normalized uppercase without accents) */
   validTexts?: string[];
-  /** Optional quadratic coefficients [a, b, c] for automated math verification */
+  /** Optional quadratic coefficients [a, b, c] for automated verification */
   quad?: [number, number, number];
-  /** Points earned on solve */
+  /** Optional Caesar word/shift metadata for automated verification */
+  caesar?: { word: string; shift: number };
+  /** Optional numeric A=1..Z=26 key array for automated verification */
+  numericKey?: number[];
+}
+
+export interface Challenge {
+  id: string;
+  star: number;
+  title: string;
   points: number;
+  stages: [ChallengeStage, ChallengeStage, ChallengeStage];
+}
+
+const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export function caesarShift(word: string, shift: number): string {
+  return word
+    .toUpperCase()
+    .split('')
+    .map((ch) => {
+      const idx = ALPHA.indexOf(ch);
+      if (idx === -1) return ch;
+      return ALPHA[(idx + shift + 260) % 26];
+    })
+    .join('');
+}
+
+export function numericKeyToWord(nums: readonly number[]): string {
+  return nums.map((n) => ALPHA[n - 1] ?? '?').join('');
+}
+
+export function wordToNumericKey(word: string): number[] {
+  return word
+    .toUpperCase()
+    .split('')
+    .map((ch) => ALPHA.indexOf(ch) + 1);
 }
 
 export function normalizeText(raw: string): string {
@@ -31,627 +60,445 @@ export function normalizeText(raw: string): string {
     .replace(/\s+/g, ' ');
 }
 
-export function validateChallengeAnswer(challenge: Challenge, rawAnswer: string): boolean {
+export function validateStageAnswer(stage: ChallengeStage, rawAnswer: string): boolean {
   const cleaned = rawAnswer.trim();
   if (!cleaned) return false;
 
-  if (challenge.inputMode === 'choice') {
-    const normInput = normalizeText(cleaned);
-    if (challenge.validTexts?.some((t) => normalizeText(t) === normInput)) {
-      return true;
-    }
-    const parsedChoice = Number(cleaned.replace(',', '.'));
-    if (Number.isFinite(parsedChoice) && challenge.validNumbers?.some((n) => Math.abs(n - parsedChoice) < 1e-6)) {
-      return true;
-    }
-    return false;
-  }
-
-  if (challenge.inputMode === 'numeric') {
+  if (stage.inputMode === 'numeric') {
     const parsed = Number(cleaned.replace(',', '.'));
     if (!Number.isFinite(parsed)) return false;
-    return Boolean(challenge.validNumbers?.some((n) => Math.abs(n - parsed) < 1e-6));
+    return Boolean(stage.validNumbers?.some((n) => Math.abs(n - parsed) < 1e-6));
   }
 
-  // text / crypto
   const norm = normalizeText(cleaned);
-  return Boolean(challenge.validTexts?.some((t) => normalizeText(t) === norm));
-}
-
-export const CHALLENGES: Challenge[] = [
-  /* =========================================================================
-   *  1.º ESO (10 retos)
-   * ========================================================================= */
-  {
-    id: 'l1-alg-1',
-    level: 1,
-    type: 'algebra',
-    title: 'Propulsor Lineal I',
-    prompt: 'Despeja el valor de x para activar el propulsor.',
-    expression: '3x + 5 = 20',
-    hint: 'Pasa el 5 restando y divide entre 3.',
-    inputMode: 'numeric',
-    validNumbers: [5],
-    points: 100,
-  },
-  {
-    id: 'l1-alg-2',
-    level: 1,
-    type: 'algebra',
-    title: 'Batería de Enteros',
-    prompt: 'Calcula el valor exacto respetando la jerarquía de operaciones.',
-    expression: '12 - 3 · (-2) + 4',
-    hint: 'Primero multiplica (-3) · (-2).',
-    inputMode: 'numeric',
-    validNumbers: [22],
-    points: 100,
-  },
-  {
-    id: 'l1-alg-3',
-    level: 1,
-    type: 'algebra',
-    title: 'Compuerta de Signos',
-    prompt: 'Elige la solución correcta de esta ecuación:',
-    expression: '2x - 7 = -1',
-    inputMode: 'choice',
-    options: ['-4', '3', '-3', '4'],
-    validNumbers: [3],
-    validTexts: ['3'],
-    points: 100,
-  },
-  {
-    id: 'l1-alg-4',
-    level: 1,
-    type: 'algebra',
-    title: 'Paréntesis Orbital',
-    prompt: 'Resuelve el valor numérico de la expresión.',
-    expression: '20 - (6 + 2 · 3)',
-    hint: 'Dentro del paréntesis, multiplica antes de sumar.',
-    inputMode: 'numeric',
-    validNumbers: [8],
-    points: 100,
-  },
-  {
-    id: 'l1-cry-1',
-    level: 1,
-    type: 'crypto',
-    title: 'Cifrado César +1',
-    prompt: 'Cada letra está desplazada +1 hacia delante (B→A, C→B…). Descifra la palabra:',
-    expression: 'MVOB',
-    hint: 'Retrocede una letra en el abecedario en cada posición.',
-    inputMode: 'text',
-    validTexts: ['LUNA'],
-    points: 120,
-  },
-  {
-    id: 'l1-cry-2',
-    level: 1,
-    type: 'crypto',
-    title: 'Código Estelar Numérico',
-    prompt: 'Cada operación te da la posición de una letra (A=1, B=2, …, Z=26). Escribe la palabra de 3 letras:',
-    expression: '[12+7] - [3·5] - [4·3]',
-    hint: 'Resultados: 19, 15, 12 (alfabeto sin Ñ).',
-    inputMode: 'text',
-    validTexts: ['SOL'],
-    points: 120,
-  },
-  {
-    id: 'l1-cry-3',
-    level: 1,
-    type: 'crypto',
-    title: 'Baliza +2',
-    prompt: 'Cifrado César (+2). Retrocede 2 letras en el abecedario inglés (A–Z) para leer el mensaje:',
-    expression: 'PCXG',
-    hint: 'P - 2 = N, C - 2 = A…',
-    inputMode: 'text',
-    validTexts: ['NAVE'],
-    points: 120,
-  },
-  {
-    id: 'l1-rid-1',
-    level: 1,
-    type: 'riddle',
-    title: 'Depósito de Combustible',
-    prompt: 'Un tanque espacial contiene 60 L. Gasta 1/3 en el despegue. ¿Cuántos litros quedan?',
-    inputMode: 'numeric',
-    validNumbers: [40],
-    points: 100,
-  },
-  {
-    id: 'l1-rid-2',
-    level: 1,
-    type: 'riddle',
-    title: 'Serie de Satélites',
-    prompt: 'Observa el patrón de órbitas y dime el siguiente número:',
-    expression: '2, 6, 12, 20, 30, ?',
-    hint: 'Fíjate en las diferencias: +4, +6, +8, +10…',
-    inputMode: 'numeric',
-    validNumbers: [42],
-    points: 110,
-  },
-  {
-    id: 'l1-rid-3',
-    level: 1,
-    type: 'riddle',
-    title: 'Acertijo de Escotillas',
-    prompt: 'Tres sondas pesan lo mismo. Juntas más un bloque de 4 kg pesan 25 kg. ¿Cuántos kg pesa cada sonda?',
-    inputMode: 'choice',
-    options: ['6 kg', '7 kg', '8 kg', '9 kg'],
-    validTexts: ['7 kg'],
-    points: 100,
-  },
-
-  /* =========================================================================
-   *  2.º ESO (10 retos)
-   * ========================================================================= */
-  {
-    id: 'l2-alg-1',
-    level: 2,
-    type: 'algebra',
-    title: 'Distributiva en Órbita',
-    prompt: 'Halla el valor de x que equilibra la nave.',
-    expression: '3(x - 4) + 2 = 17',
-    hint: 'Expande 3x - 12 + 2 = 17.',
-    inputMode: 'numeric',
-    validNumbers: [9],
-    points: 110,
-  },
-  {
-    id: 'l2-alg-2',
-    level: 2,
-    type: 'algebra',
-    title: 'Potencia Negativa',
-    prompt: 'Calcula con mucho cuidado el signo del paréntesis:',
-    expression: '(-3)² - (-2)³',
-    hint: '(-3)² = 9 y (-2)³ = -8.',
-    inputMode: 'numeric',
-    validNumbers: [17],
-    points: 110,
-  },
-  {
-    id: 'l2-alg-3',
-    level: 2,
-    type: 'algebra',
-    title: 'Ecuación con Fracción',
-    prompt: 'Encuentra la solución entera de x:',
-    expression: '(x + 5) / 3 = 4',
-    inputMode: 'choice',
-    options: ['7', '12', '-7', '17'],
-    validNumbers: [7],
-    validTexts: ['7'],
-    points: 110,
-  },
-  {
-    id: 'l2-alg-4',
-    level: 2,
-    type: 'algebra',
-    title: 'Proporción de Escudo',
-    prompt: 'El escudo pierde un 20% de 150 puntos y luego recupera 15. ¿Con cuántos queda?',
-    inputMode: 'numeric',
-    validNumbers: [135],
-    points: 110,
-  },
-  {
-    id: 'l2-cry-1',
-    level: 2,
-    type: 'crypto',
-    title: 'Cifrado César +3',
-    prompt: 'Retrocede 3 posiciones en el abecedario (A–Z sin Ñ) para descifrar el planeta:',
-    expression: 'PDUWH',
-    hint: 'P-3 = M, D-3 = A…',
-    inputMode: 'text',
-    validTexts: ['MARTE'],
-    points: 130,
-  },
-  {
-    id: 'l2-cry-2',
-    level: 2,
-    type: 'crypto',
-    title: 'Operación Clave',
-    prompt: 'Resuelve y convierte cada resultado a letra (A=1 … Z=26 sin Ñ):',
-    expression: '[2·6] - [(-1)²] - [20-1] - [2+3] - [9·2]',
-    hint: 'Los números son 12, 1, 19, 5, 18.',
-    inputMode: 'text',
-    validTexts: ['LASER'],
-    points: 130,
-  },
-  {
-    id: 'l2-cry-3',
-    level: 2,
-    type: 'crypto',
-    title: 'Código Órbita -1',
-    prompt: 'Cada letra está desplazada -1 hacia atrás (ej. Z→A). Avanza +1 cada letra:',
-    expression: 'NQAH',
-    hint: 'N+1=O, Q+1=R, A+1=B…',
-    inputMode: 'text',
-    validTexts: ['ORBI', 'ORBITA'].slice(0, 1),
-    points: 120,
-  },
-  {
-    id: 'l2-rid-1',
-    level: 2,
-    type: 'riddle',
-    title: 'Diagonal de Panel Solar',
-    prompt: 'Un panel rectangular mide 6 m de base y 8 m de altura. ¿Cuántos metros mide su diagonal?',
-    expression: 'd = √(6² + 8²)',
-    inputMode: 'numeric',
-    validNumbers: [10],
-    points: 110,
-  },
-  {
-    id: 'l2-rid-2',
-    level: 2,
-    type: 'riddle',
-    title: 'Velocidad de Crucero',
-    prompt: 'Una nave recorre 450 km en 3 horas a velocidad constante. ¿Cuántos km/h lleva?',
-    inputMode: 'numeric',
-    validNumbers: [150],
-    points: 100,
-  },
-  {
-    id: 'l2-rid-3',
-    level: 2,
-    type: 'riddle',
-    title: 'Oferta de Cristales',
-    prompt: 'Un cristal cuesta 100 créditos. Sube un 20% y luego baja un 20%. ¿Cuánto cuesta al final?',
-    inputMode: 'choice',
-    options: ['100', '96', '104', '90'],
-    validNumbers: [96],
-    validTexts: ['96'],
-    points: 120,
-  },
-
-  /* =========================================================================
-   *  3.º ESO (10 retos — incluye ecuaciones de 2.º grado con 2 raíces válidas)
-   * ========================================================================= */
-  {
-    id: 'l3-alg-1',
-    level: 3,
-    type: 'algebra',
-    title: 'Cuadrática de Hiperespacio',
-    prompt: 'Introduce CUALQUIERA de las dos soluciones reales de esta ecuación de 2.º grado:',
-    expression: 'x² - 5x + 6 = 0',
-    hint: 'Factoriza (x - 2)(x - 3) = 0 o aplica la fórmula.',
-    inputMode: 'numeric',
-    validNumbers: [2, 3],
-    quad: [1, -5, 6],
-    points: 130,
-  },
-  {
-    id: 'l3-alg-2',
-    level: 3,
-    type: 'algebra',
-    title: 'Raíz de Escudo',
-    prompt: 'Introduce cualquiera de las dos raíces válidas de la ecuación incompleta:',
-    expression: '2x² - 32 = 0',
-    hint: 'Despeja x² = 16.',
-    inputMode: 'numeric',
-    validNumbers: [-4, 4],
-    quad: [2, 0, -32],
-    points: 120,
-  },
-  {
-    id: 'l3-alg-3',
-    level: 3,
-    type: 'algebra',
-    title: 'Trampa de Signos (2.º Grado)',
-    prompt: '¿Cuál de estas opciones SÍ es una solución de la ecuación?',
-    expression: 'x² - x - 12 = 0',
-    inputMode: 'choice',
-    options: ['4', '-4', '6', '-2'],
-    validNumbers: [4],
-    validTexts: ['4'],
-    quad: [1, -1, -12],
-    points: 130,
-  },
-  {
-    id: 'l3-alg-4',
-    level: 3,
-    type: 'algebra',
-    title: 'Sistema 2×2 Rápido',
-    prompt: 'Halla el valor de x en el sistema:',
-    expression: 'x + y = 10   |   x - y = 4',
-    hint: 'Suma ambas ecuaciones directamente.',
-    inputMode: 'numeric',
-    validNumbers: [7],
-    points: 130,
-  },
-  {
-    id: 'l3-cry-1',
-    level: 3,
-    type: 'crypto',
-    title: 'Cifrado César +4',
-    prompt: 'Retrocede 4 letras (A–Z sin Ñ) para desbloquear la clave orbital:',
-    expression: 'EVXVW',
-    hint: 'E-4=A, V-4=R…',
-    inputMode: 'text',
-    validTexts: ['ARTRS', 'ASTRS'].slice(0, 1),
-    points: 140,
-  },
-  {
-    id: 'l3-cry-2',
-    level: 3,
-    type: 'crypto',
-    title: 'Cripto-Potencias',
-    prompt: 'Resuelve y convierte a letra (A=1 … Z=26 sin Ñ):',
-    expression: '[2⁴+6] - [2²+1] - [3] - [4·5] - [3·5] - [3²·2]',
-    hint: 'Resultados: 22, 5, 3, 20, 15, 18.',
-    inputMode: 'text',
-    validTexts: ['VECTOR'],
-    points: 140,
-  },
-  {
-    id: 'l3-cry-3',
-    level: 3,
-    type: 'crypto',
-    title: 'Identidad Secreta',
-    prompt: 'Evalúa la identidad notable (x + 3)² cuando x = 4.',
-    expression: '(x + 3)²  con  x = 4',
-    hint: 'Recuerda: x² + 6x + 9.',
-    inputMode: 'numeric',
-    validNumbers: [49],
-    points: 120,
-  },
-  {
-    id: 'l3-rid-1',
-    level: 3,
-    type: 'riddle',
-    title: 'Sucesión de Fibonacci',
-    prompt: '¿Qué número sigue en la secuencia de cristales?',
-    expression: '1, 1, 2, 3, 5, 8, 13, ?',
-    inputMode: 'numeric',
-    validNumbers: [21],
-    points: 110,
-  },
-  {
-    id: 'l3-rid-2',
-    level: 3,
-    type: 'riddle',
-    title: 'Gravedad Lunar',
-    prompt: 'En la Luna la gravedad es ~1/6 de la Tierra. Si pesas 600 N en la Tierra, ¿cuántos N pesarás en la Luna?',
-    inputMode: 'numeric',
-    validNumbers: [100],
-    points: 120,
-  },
-  {
-    id: 'l3-rid-3',
-    level: 3,
-    type: 'riddle',
-    title: 'Probabilidad de Portal',
-    prompt: 'Lanzas un dado equilibrado de 6 caras. ¿Cuál es la probabilidad de sacar un múltiplo de 3?',
-    inputMode: 'choice',
-    options: ['1/6', '1/3', '1/2', '2/3'],
-    validTexts: ['1/3'],
-    points: 120,
-  },
-
-  /* =========================================================================
-   *  4.º ESO (10 retos — cuadráticas completas, radicales, logaritmos, lógica)
-   * ========================================================================= */
-  {
-    id: 'l4-alg-1',
-    level: 4,
-    type: 'algebra',
-    title: 'Fórmula Cuadrática Alfa',
-    prompt: 'Introduce CUALQUIERA de las dos soluciones reales de:',
-    expression: 'x² - 2x - 15 = 0',
-    hint: 'Cuidado con el signo de -4ac porque c = -15.',
-    inputMode: 'numeric',
-    validNumbers: [-3, 5],
-    quad: [1, -2, -15],
-    points: 150,
-  },
-  {
-    id: 'l4-alg-2',
-    level: 4,
-    type: 'algebra',
-    title: 'Cuadrática con Coeficiente',
-    prompt: 'Introduce CUALQUIERA de las dos raíces exactas (entera o decimal):',
-    expression: '2x² - 5x - 3 = 0',
-    hint: 'Δ = 25 + 24 = 49.',
-    inputMode: 'numeric',
-    validNumbers: [-0.5, 3],
-    quad: [2, -5, -3],
-    points: 160,
-  },
-  {
-    id: 'l4-alg-3',
-    level: 4,
-    type: 'algebra',
-    title: 'Trampa del Discriminante',
-    prompt: '¿Qué opción contiene una raíz correcta de:',
-    expression: 'x² + x - 6 = 0',
-    inputMode: 'choice',
-    options: ['-3', '3', '-2', '6'],
-    validNumbers: [-3],
-    validTexts: ['-3'],
-    quad: [1, 1, -6],
-    points: 150,
-  },
-  {
-    id: 'l4-alg-4',
-    level: 4,
-    type: 'algebra',
-    title: 'Logaritmo de Salto',
-    prompt: 'Calcula el valor exacto de x:',
-    expression: 'log₂(x) = 5',
-    hint: 'Recuerda: log₂(x) = 5 ⇔ 2⁵ = x.',
-    inputMode: 'numeric',
-    validNumbers: [32],
-    points: 150,
-  },
-  {
-    id: 'l4-cry-1',
-    level: 4,
-    type: 'crypto',
-    title: 'Cifrado César +5',
-    prompt: 'Retrocede 5 letras (A–Z sin Ñ) para descifrar el fenómeno cósmico:',
-    expression: 'HZXRZX',
-    hint: 'H-5=C, Z-5=U… espera, ¡prueba -5 en VFXTR!'.replace('VFXTR', 'R=M, X=S'),
-    inputMode: 'text',
-    validTexts: ['CUSMUS'],
-    points: 160,
-  },
-  {
-    id: 'l4-cry-2',
-    level: 4,
-    type: 'crypto',
-    title: 'Matriz Numérica',
-    prompt: 'Convierte cada valor a letra (A=1 … Z=26 sin Ñ) para hallar la clave:',
-    expression: '[13] - [1] - [20] - [18] - [9] - [26]',
-    hint: 'M = 13, Z = 26.',
-    inputMode: 'text',
-    validTexts: ['MATRIZ'],
-    points: 150,
-  },
-  {
-    id: 'l4-cry-3',
-    level: 4,
-    type: 'crypto',
-    title: 'Radical Engañoso',
-    prompt: 'Calcula el valor exacto (sin separar la raíz):',
-    expression: '√(5² + 12²)',
-    hint: '25 + 144 = 169.',
-    inputMode: 'numeric',
-    validNumbers: [13],
-    points: 150,
-  },
-  {
-    id: 'l4-rid-1',
-    level: 4,
-    type: 'riddle',
-    title: 'Caída Libre (Física)',
-    prompt: 'Un objeto cae desde el reposo con g = 10 m/s². ¿Qué distancia (en metros) recorre en t = 4 s?',
-    expression: 'd = ½ · g · t²',
-    inputMode: 'numeric',
-    validNumbers: [80],
-    points: 150,
-  },
-  {
-    id: 'l4-rid-2',
-    level: 4,
-    type: 'riddle',
-    title: 'Combinatoria Estelar',
-    prompt: '¿De cuántas formas distintas se pueden ordenar 4 astronautas en fila?',
-    expression: '4! = 4 · 3 · 2 · 1',
-    inputMode: 'numeric',
-    validNumbers: [24],
-    points: 140,
-  },
-  {
-    id: 'l4-rid-3',
-    level: 4,
-    type: 'riddle',
-    title: 'Vértice de Parábola',
-    prompt: '¿Cuál es la coordenada x del vértice de la parábola?',
-    expression: 'y = x² - 6x + 5',
-    hint: 'Usa xᵥ = -b / (2a).',
-    inputMode: 'choice',
-    options: ['-3', '3', '6', '-6'],
-    validNumbers: [3],
-    validTexts: ['3'],
-    points: 150,
-  },
-];
-
-// Clean up the 3 Caesar cipher strings so every single letter is 100% mathematically exact!
-function caesarShift(word: string, shift: number): string {
-  const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  return word
-    .toUpperCase()
-    .split('')
-    .map((ch) => {
-      const idx = alpha.indexOf(ch);
-      if (idx === -1) return ch;
-      return alpha[(idx + shift + 26) % 26];
-    })
-    .join('');
-}
-
-// Replace cipher challenges with exact algorithmically shifted strings
-const cL2 = CHALLENGES.find((c) => c.id === 'l2-cry-3');
-if (cL2) {
-  const enc = caesarShift('ORBITA', -1);
-  cL2.prompt = 'Cada letra está desplazada −1 (hacia atrás). Avanza +1 cada letra para leer la palabra:';
-  cL2.expression = enc;
-  cL2.hint = `${enc[0]}+1=O, ${enc[1]}+1=R…`;
-  cL2.validTexts = ['ORBITA'];
-}
-
-const cL3 = CHALLENGES.find((c) => c.id === 'l3-cry-1');
-if (cL3) {
-  const enc = caesarShift('ASTRO', 4);
-  cL3.prompt = 'Retrocede 4 letras en el abecedario (A–Z sin Ñ) para desbloquear la clave orbital:';
-  cL3.expression = enc;
-  cL3.hint = `${enc[0]}−4=A, ${enc[1]}−4=S…`;
-  cL3.validTexts = ['ASTRO'];
-}
-
-const cL4 = CHALLENGES.find((c) => c.id === 'l4-cry-1');
-if (cL4) {
-  const enc = caesarShift('COSMOS', 5);
-  cL4.prompt = 'Retrocede 5 letras en el abecedario (A–Z sin Ñ) para descifrar el fenómeno cósmico:';
-  cL4.expression = enc;
-  cL4.hint = `${enc[0]}−5=C, ${enc[1]}−5=O…`;
-  cL4.validTexts = ['COSMOS'];
-}
-
-function hashString(str: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function seededShuffle<T>(arr: readonly T[], seed: number): T[] {
-  const out = [...arr];
-  let s = seed >>> 0;
-  const next = () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(next() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
+  return Boolean(stage.validTexts?.some((t) => normalizeText(t) === norm));
 }
 
 /**
- * Returns a deterministic, non-repeating challenge for a given star (1..10),
- * roomLevel ('1' | '2' | '3' | '4' | 'mix'), and roomCode.
+ * 10 multi-stage Star Missions (3 phases each = 30 verified challenges).
+ * Paced for a ~45-minute classroom session (~4 min/star):
+ *   Fase 1: Álgebra / Ecuaciones / Sistemas / Cuadráticas
+ *   Fase 2: Criptograma largo (César o código numérico A=1..Z=26)
+ *   Fase 3: Acertijo multi-paso de lógica, geometría o física
+ */
+export const STAR_MISSIONS: Challenge[] = [
+  /* ============================== ESTRELLA 1 ============================== */
+  {
+    id: 'star-1',
+    star: 1,
+    title: 'Luna de los Signos',
+    points: 150,
+    stages: [
+      {
+        id: 's1-alg',
+        type: 'algebra',
+        title: 'Doble Paréntesis Orbital',
+        prompt: 'Resuelve la ecuación paso a paso en papel y escribe el valor exacto de x:',
+        expression: '4(x - 2) - 2(x + 3) = 2x - (x - 5)',
+        hint: 'Desarrolla ambos lados: 2x - 14 = x + 5.',
+        inputMode: 'numeric',
+        validNumbers: [19],
+      },
+      {
+        id: 's1-cry',
+        type: 'crypto',
+        title: 'Transmisión César +4',
+        prompt: 'Cada letra se ha desplazado +4 posiciones hacia delante (A–Z sin Ñ). Descifra la palabra de 6 letras:',
+        expression: caesarShift('COMETA', 4),
+        hint: 'Retrocede 4 letras en cada posición (G−4 = C, S−4 = O…).',
+        inputMode: 'text',
+        validTexts: ['COMETA'],
+        caesar: { word: 'COMETA', shift: 4 },
+      },
+      {
+        id: 's1-rid',
+        type: 'riddle',
+        title: 'Depósitos de la Base',
+        prompt: 'Un tanque tiene 180 L de combustible. Primero se gasta 1/3 en el despegue y luego 1/4 de LO QUE QUEDA en maniobras. ¿Cuántos litros sobran al final?',
+        hint: 'Tras gastar 1/3 de 180 quedan 120 L. Ahora quita 1/4 de 120.',
+        inputMode: 'numeric',
+        validNumbers: [90],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 2 ============================== */
+  {
+    id: 'star-2',
+    star: 2,
+    title: 'Planeta Coral',
+    points: 160,
+    stages: [
+      {
+        id: 's2-alg',
+        type: 'algebra',
+        title: 'Ecuación con Denominadores',
+        prompt: 'Quita denominadores con el m.c.m. y calcula el valor entero de x:',
+        expression: '(x + 2)/3 + (x - 1)/2 = 6',
+        hint: 'Multiplica toda la ecuación por 6: 2(x+2) + 3(x-1) = 36.',
+        inputMode: 'numeric',
+        validNumbers: [7],
+      },
+      {
+        id: 's2-cry',
+        type: 'crypto',
+        title: 'Código de 6 Cálculos',
+        prompt: 'Calcula cada corchete y pásalo a letra (A=1, B=2, …, Z=26 sin Ñ) para leer la palabra:',
+        expression: '[3²+2] · [2+3] · [4²] · [3·4] · [20÷4] · [6·3]',
+        hint: 'Los números son: 11, 5, 16, 12, 5, 18.',
+        inputMode: 'text',
+        validTexts: ['KEPLER'],
+        numericKey: wordToNumericKey('KEPLER'),
+      },
+      {
+        id: 's2-rid',
+        type: 'riddle',
+        title: 'Rebajas Encadenadas',
+        prompt: 'Un visor espacial cuesta 200 €. Primero sube un 20% por escasez y después le aplican un 25% de descuento sobre el nuevo precio. ¿Cuánto cuesta al final (en €)?',
+        hint: 'Tras subir 20% vale 240 €. Ahora quita el 25% de 240 €.',
+        inputMode: 'numeric',
+        validNumbers: [180],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 3 ============================== */
+  {
+    id: 'star-3',
+    star: 3,
+    title: 'Estrella Dorada',
+    points: 170,
+    stages: [
+      {
+        id: 's3-alg',
+        type: 'algebra',
+        title: 'Potencias y Jerarquía',
+        prompt: 'Calcula el valor exacto respetando signos y exponentes:',
+        expression: '(-3)³ + 2 · [5² - (-4) · 3] - (-7)',
+        hint: '(-3)³ = -27 y dentro del corchete 25 + 12 = 37.',
+        inputMode: 'numeric',
+        validNumbers: [54],
+      },
+      {
+        id: 's3-cry',
+        type: 'crypto',
+        title: 'Baliza César −3',
+        prompt: 'Este mensaje retrocedió 3 letras (A–Z sin Ñ). Avanza +3 en cada letra para leer el planeta:',
+        expression: caesarShift('SATURNO', -3),
+        hint: 'P+3 = S, X+3 = A, Q+3 = T…',
+        inputMode: 'text',
+        validTexts: ['SATURNO'],
+        caesar: { word: 'SATURNO', shift: -3 },
+      },
+      {
+        id: 's3-rid',
+        type: 'riddle',
+        title: 'Secuencia de Balizas',
+        prompt: 'Una serie de satélites emite estos pulsos. Halla el siguiente número exacto:',
+        expression: '3, 5, 9, 17, 33, 65, ?',
+        hint: 'Mira las diferencias: +2, +4, +8, +16, +32…',
+        inputMode: 'numeric',
+        validNumbers: [129],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 4 ============================== */
+  {
+    id: 'star-4',
+    star: 4,
+    title: 'Anillos de Turquesa',
+    points: 180,
+    stages: [
+      {
+        id: 's4-alg',
+        type: 'algebra',
+        title: 'Sistema 2×2 de Órbita',
+        prompt: 'Resuelve el sistema y escribe cuánto vale la suma  x + y :',
+        expression: '3x + 2y = 16   |   2x - y = 6',
+        hint: 'Despeja y = 2x - 6 en la segunda y sustituye en la primera (x = 4, y = 2).',
+        inputMode: 'numeric',
+        validNumbers: [6],
+      },
+      {
+        id: 's4-cry',
+        type: 'crypto',
+        title: 'Clave Numérica de 7 Letras',
+        prompt: 'Resuelve cada operación y tradúcela a letra (A=1 … Z=26 sin Ñ):',
+        expression: '[2·3+1] · [(-1)²] · [3·4] · [1] · [3·8] · [9] · [4÷4]',
+        hint: 'Números: 7, 1, 12, 1, 24, 9, 1.',
+        inputMode: 'text',
+        validTexts: ['GALAXIA'],
+        numericKey: wordToNumericKey('GALAXIA'),
+      },
+      {
+        id: 's4-rid',
+        type: 'riddle',
+        title: 'Doble Pitágoras',
+        prompt: 'Una antena rectangular mide 9 m de ancho y 12 m de alto. Sobre su techo se instala otra barra perpendicular de 8 m de longitud desde una esquina hasta la punta. ¿Cuántos metros mide el cable recto desde la esquina opuesta del suelo hasta la punta superior?',
+        expression: 'd = √(9² + 12² + 8²)',
+        hint: 'Diagonal del suelo: √(81+144) = 15 m. Luego √(15² + 8²).',
+        inputMode: 'numeric',
+        validNumbers: [17],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 5 ============================== */
+  {
+    id: 'star-5',
+    star: 5,
+    title: 'Satélite Relé',
+    points: 190,
+    stages: [
+      {
+        id: 's5-alg',
+        type: 'algebra',
+        title: 'Cuadrática Desordenada I',
+        prompt: 'Ordena la ecuación de 2.º grado e introduce CUALQUIERA de sus dos soluciones reales:',
+        expression: 'x² + 12 = 7x',
+        hint: 'Pasa todo a la izquierda: x² - 7x + 12 = 0.',
+        inputMode: 'numeric',
+        validNumbers: [3, 4],
+        quad: [1, -7, 12],
+      },
+      {
+        id: 's5-cry',
+        type: 'crypto',
+        title: 'Cifrado César +5',
+        prompt: 'Descifra este fenómeno astronómico retrocediendo 5 letras (A–Z sin Ñ):',
+        expression: caesarShift('ECLIPSE', 5),
+        hint: 'J−5 = E, H−5 = C, Q−5 = L…',
+        inputMode: 'text',
+        validTexts: ['ECLIPSE'],
+        caesar: { word: 'ECLIPSE', shift: 5 },
+      },
+      {
+        id: 's5-rid',
+        type: 'riddle',
+        title: 'Dos Naves en Encuentro',
+        prompt: 'Dos naves salen al mismo tiempo desde dos bases separadas 720 km, una hacia la otra. La Nave A viaja a 100 km/h y la Nave B a 140 km/h. ¿Cuántos kilómetros habrá recorrido la Nave B cuando se crucen?',
+        hint: 'Juntas se acercan a 240 km/h → tardan 3 horas. Multiplica 140 × 3.',
+        inputMode: 'numeric',
+        validNumbers: [420],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 6 ============================== */
+  {
+    id: 'star-6',
+    star: 6,
+    title: 'Luna Violeta',
+    points: 200,
+    stages: [
+      {
+        id: 's6-alg',
+        type: 'algebra',
+        title: 'Identidad Notable Completa',
+        prompt: 'Desarrolla, simplifica y halla el valor exacto de x:',
+        expression: '(x + 3)² - (x - 2)² = 35',
+        hint: 'Al restar se va x²: (6x+9) - (-4x+4) = 10x + 5 = 35.',
+        inputMode: 'numeric',
+        validNumbers: [3],
+      },
+      {
+        id: 's6-cry',
+        type: 'crypto',
+        title: 'Código de 7 Operaciones',
+        prompt: 'Convierte cada resultado en letra (A=1 … Z=26 sin Ñ):',
+        expression: '[3·5] · [2·9] · [4÷2] · [3²] · [4·5] · [1] · [2·6]',
+        hint: 'Resultados: 15, 18, 2, 9, 20, 1, 12.',
+        inputMode: 'text',
+        validTexts: ['ORBITAL'],
+        numericKey: wordToNumericKey('ORBITAL'),
+      },
+      {
+        id: 's6-rid',
+        type: 'riddle',
+        title: 'Edades en la Tripulación',
+        prompt: 'El Comandante tiene ahora el triple de edad que Leo. Dentro de 12 años, el Comandante solo tendrá el doble de edad que Leo. ¿Cuántos años tiene Leo actualmente?',
+        hint: 'Plantea: 3x + 12 = 2(x + 12).',
+        inputMode: 'numeric',
+        validNumbers: [12],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 7 ============================== */
+  {
+    id: 'star-7',
+    star: 7,
+    title: 'Supernova Ámbar',
+    points: 210,
+    stages: [
+      {
+        id: 's7-alg',
+        type: 'algebra',
+        title: 'Cuadrática con Signo Trampa',
+        prompt: 'Introduce CUALQUIERA de las dos soluciones reales de la ecuación:',
+        expression: 'x² - 2x - 24 = 0',
+        hint: 'Ojo con c = -24: Δ = (-2)² - 4·1·(-24) = 100.',
+        inputMode: 'numeric',
+        validNumbers: [-4, 6],
+        quad: [1, -2, -24],
+      },
+      {
+        id: 's7-cry',
+        type: 'crypto',
+        title: 'Cifrado César +6',
+        prompt: 'Cada letra avanzó +6 posiciones (A–Z sin Ñ). Retrocede 6 para revelar el objeto:',
+        expression: caesarShift('PLANETA', 6),
+        hint: 'V−6 = P, R−6 = L, G−6 = A…',
+        inputMode: 'text',
+        validTexts: ['PLANETA'],
+        caesar: { word: 'PLANETA', shift: 6 },
+      },
+      {
+        id: 's7-rid',
+        type: 'riddle',
+        title: 'Combinaciones de Laboratorio',
+        prompt: 'En un cofre hay 4 cápsulas rojas y 2 azules. Para abrir una compuerta hay que elegir 2 astronautas distintos de un equipo de 6, y luego ordenarlos como Piloto y Copiloto. ¿De cuántas formas distintas se pueden asignar esos 2 puestos?',
+        expression: 'V₆,₂ = 6 · 5',
+        hint: 'Hay 6 opciones para Piloto y 5 restantes para Copiloto.',
+        inputMode: 'numeric',
+        validNumbers: [30],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 8 ============================== */
+  {
+    id: 'star-8',
+    star: 8,
+    title: 'Mundo de Hielo',
+    points: 220,
+    stages: [
+      {
+        id: 's8-alg',
+        type: 'algebra',
+        title: 'Sistema 2×2 con Negativos',
+        prompt: 'Resuelve el sistema y escribe el valor exacto de  2x - y :',
+        expression: '2x + 3y = 1   |   4x - y = 9',
+        hint: 'Multiplica la segunda por 3 y suma: 14x = 28 → x = 2, y = -1.',
+        inputMode: 'numeric',
+        validNumbers: [5],
+      },
+      {
+        id: 's8-cry',
+        type: 'crypto',
+        title: 'Código de 8 Letras',
+        prompt: 'Descifra las 8 operaciones y pásalas a letras (A=1 … Z=26 sin Ñ):',
+        expression: '[2·7] · [2+3] · [4÷2] · [3·7] · [2²·3] · [3·5] · [19] · [1]',
+        hint: 'Números: 14, 5, 2, 21, 12, 15, 19, 1.',
+        inputMode: 'text',
+        validTexts: ['NEBULOSA'],
+        numericKey: wordToNumericKey('NEBULOSA'),
+      },
+      {
+        id: 's8-rid',
+        type: 'riddle',
+        title: 'Área de Vela Solar',
+        prompt: 'Una vela solar es un trapecio cuyas bases miden 18 m y 10 m, y su altura es 9 m. Si se recubre el 50% con material reflectante de 4 €/m², ¿cuántos euros cuesta ese recubrimiento?',
+        hint: 'Área = (18 + 10)/2 · 9 = 126 m². Halla la mitad y multiplica por 4.',
+        inputMode: 'numeric',
+        validNumbers: [252],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 9 ============================== */
+  {
+    id: 'star-9',
+    star: 9,
+    title: 'Estela del Cometa',
+    points: 230,
+    stages: [
+      {
+        id: 's9-alg',
+        type: 'algebra',
+        title: 'Cuadrática con Coeficiente',
+        prompt: 'Introduce CUALQUIERA de las dos soluciones reales (entera o decimal):',
+        expression: '2x² - 7x + 3 = 0',
+        hint: 'Δ = 49 - 24 = 25 → √Δ = 5. Aplica (-b ± 5) / 4.',
+        inputMode: 'numeric',
+        validNumbers: [0.5, 3],
+        quad: [2, -7, 3],
+      },
+      {
+        id: 's9-cry',
+        type: 'crypto',
+        title: 'Cifrado César −5',
+        prompt: 'El texto ha retrocedido 5 letras (A–Z sin Ñ). Avanza +5 en cada letra para leerlo:',
+        expression: caesarShift('GRAVEDAD', -5),
+        hint: 'B+5 = G, M+5 = R, V+5 = A…',
+        inputMode: 'text',
+        validTexts: ['GRAVEDAD'],
+        caesar: { word: 'GRAVEDAD', shift: -5 },
+      },
+      {
+        id: 's9-rid',
+        type: 'riddle',
+        title: 'Lanzamiento Vertical',
+        prompt: 'Una sonda lanza una baliza hacia arriba con velocidad inicial v₀ = 40 m/s bajo g = 10 m/s². Su altura viene dada por h(t) = 40t - 5t². ¿Qué altura máxima (en metros) alcanza?',
+        hint: 'El máximo ocurre en el vértice t = 4 s. Sustituye t = 4 en h(t).',
+        inputMode: 'numeric',
+        validNumbers: [80],
+      },
+    ],
+  },
+
+  /* ============================== ESTRELLA 10 (KEPLER-X) ============================== */
+  {
+    id: 'star-10',
+    star: 10,
+    title: 'Portal Kepler-X',
+    points: 260,
+    stages: [
+      {
+        id: 's10-alg',
+        type: 'algebra',
+        title: 'Cerradura Logarítmica',
+        prompt: 'Calcula el valor exacto de la expresión combinando logaritmos y potencias:',
+        expression: 'log₂(64) + log₃(81) - √(8² + 6²)',
+        hint: '2⁶=64, 3⁴=81 y √100 = 10.',
+        inputMode: 'numeric',
+        validNumbers: [0],
+      },
+      {
+        id: 's10-cry',
+        type: 'crypto',
+        title: 'Última Clave de 8 Letras',
+        prompt: 'Traduce cada valor a su letra (A=1 … Z=26 sin Ñ) para abrir el agujero de gusano:',
+        expression: '[10÷2] · [20-1] · [4·5] · [1] · [3] · [3²] · [3·5] · [2·7]',
+        hint: 'Números: 5, 19, 20, 1, 3, 9, 15, 14.',
+        inputMode: 'text',
+        validTexts: ['ESTACION'],
+        numericKey: wordToNumericKey('ESTACION'),
+      },
+      {
+        id: 's10-rid',
+        type: 'riddle',
+        title: 'Gran Enigma Final del Comandante',
+        prompt: 'En el portal hay un panel con un número entero positivo N. Al multiplicarlo por 3, sumarle 15, dividir el resultado entre 3 y finalmente restarle el propio N inicial… espera, ¡esa prueba era trampa! Mejor resuelve esto: el triple de N más su mitad suma 42. ¿Cuánto vale N?',
+        expression: '3N + N/2 = 42',
+        hint: 'Multiplica todo por 2: 6N + N = 84.',
+        inputMode: 'numeric',
+        validNumbers: [12],
+      },
+    ],
+  },
+];
+
+/**
+ * Returns the 3-stage challenge mission for a given star (1..10).
+ * Keeps the legacy signature for compatibility across the app.
  */
 export function getChallengeForStar(
-  roomLevel: RoomLevel,
+  _roomLevel: RoomLevel,
   starIndex: number,
-  roomCode: string
+  _roomCode: string
 ): Challenge {
-  const idx = Math.max(0, Math.min(9, starIndex - 1));
-  const seed = hashString(`${roomCode.toUpperCase()}::${roomLevel}`);
-
-  if (roomLevel !== 'mix') {
-    const lvl = Number(roomLevel) as EsoLevel;
-    const pool = CHALLENGES.filter((c) => c.level === lvl);
-    const ordered = seededShuffle(pool, seed);
-    return ordered[idx % ordered.length];
-  }
-
-  // Mix mode: evenly blends levels 1..4 across the 10 stars, no duplicates!
-  const l1 = seededShuffle(CHALLENGES.filter((c) => c.level === 1), seed + 1);
-  const l2 = seededShuffle(CHALLENGES.filter((c) => c.level === 2), seed + 2);
-  const l3 = seededShuffle(CHALLENGES.filter((c) => c.level === 3), seed + 3);
-  const l4 = seededShuffle(CHALLENGES.filter((c) => c.level === 4), seed + 4);
-
-  const mixSequence: Challenge[] = [
-    l1[0], l2[0], l3[0], l4[0],
-    l1[1], l2[1], l3[1], l4[1],
-    l2[2], l4[2],
-  ];
-  return mixSequence[idx];
+  const idx = Math.max(0, Math.min(STAR_MISSIONS.length - 1, starIndex - 1));
+  return STAR_MISSIONS[idx];
 }
-
-export { caesarShift };

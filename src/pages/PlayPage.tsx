@@ -11,7 +11,7 @@ import {
   Team,
   resolveCharacter,
 } from '../types/astro';
-import { getChallengeForStar, validateChallengeAnswer } from '../data/challenges';
+import { getChallengeForStar } from '../data/challenges';
 import {
   SINGLE_ROOM_CODE,
   clearMyTeamId,
@@ -29,7 +29,7 @@ import {
 import { astroSound } from '../utils/sound';
 import { TeamHud } from '../components/TeamHud';
 import { StarMap } from '../components/StarMap';
-import { ChallengeModal } from '../components/ChallengeModal';
+import { ChallengeModal, clearStarProgress } from '../components/ChallengeModal';
 import {
   AsteroidOverlay,
   FreezeOverlay,
@@ -176,15 +176,21 @@ export function PlayPage() {
     [teams, myTeamId]
   );
 
-  // 3) SOLVING A STAR → CELEBRATION & BOOST / SABOTAGE LAYTON DIALOGUE!
-  const handleSubmitAnswer = async (answer: string, elapsedMs: number): Promise<boolean> => {
-    if (!activeChallenge || !activeStar || !myTeamId || !myTeam) return false;
-    const ok = validateChallengeAnswer(activeChallenge, answer);
-    if (!ok) {
-      astroSound.playError();
-      await recordWrongAnswer(roomCode, myTeamId, activeStar);
-      return false;
+  // Clear saved phase progress if the teacher resets the room
+  useEffect(() => {
+    if (myTeam && myTeam.current_node === 0) {
+      clearStarProgress();
     }
+  }, [myTeam?.current_node]);
+
+  // 3) SOLVING ALL 3 PHASES OF A STAR → CELEBRATION & BOOST / SABOTAGE LAYTON DIALOGUE!
+  const handleRecordWrongAnswer = useCallback(async () => {
+    if (!activeStar || !myTeamId) return;
+    await recordWrongAnswer(roomCode, myTeamId, activeStar);
+  }, [roomCode, myTeamId, activeStar]);
+
+  const handleCompleteStar = async (elapsedMs: number): Promise<void> => {
+    if (!activeChallenge || !activeStar || !myTeamId || !myTeam) return;
 
     const res = await submitCorrectAnswer(
       roomCode,
@@ -209,7 +215,7 @@ export function PlayPage() {
         ],
         ctaLabel: '¡Ver podio!',
       });
-      return true;
+      return;
     }
 
     if (res.earnedPowerup) {
@@ -230,7 +236,7 @@ export function PlayPage() {
           bonusReason: res.bonusReason || '¡Excelente trabajo!',
         });
       }
-      return true;
+      return;
     }
 
     setDialogue({
@@ -244,7 +250,6 @@ export function PlayPage() {
       ],
       ctaLabel: '¡Seguir viaje!',
     });
-    return true;
   };
 
   const handleUsePowerup = async (type: PowerupType, targetId: string | null) => {
@@ -384,7 +389,8 @@ export function PlayPage() {
             characterId={myChar.id}
             activeEffect={sabotageEffectReady ? myTeam.active_effect : null}
             paused={room.status === 'paused'}
-            onSubmitAnswer={handleSubmitAnswer}
+            onRecordWrongAnswer={handleRecordWrongAnswer}
+            onCompleteStar={handleCompleteStar}
             onClose={() => setActiveStar(null)}
           />
         )}

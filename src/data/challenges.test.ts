@@ -1,63 +1,69 @@
 import { describe, expect, it } from 'vitest';
-import { EsoLevel, RoomLevel } from '../types/astro';
 import {
-  CHALLENGES,
+  STAR_MISSIONS,
   caesarShift,
   getChallengeForStar,
-  validateChallengeAnswer,
+  numericKeyToWord,
+  validateStageAnswer,
 } from './challenges';
 
-describe('ASTRO-ESO challenge bank verification', () => {
-  it('has 10 challenges for each ESO level (1..4) covering algebra, crypto, and riddle', () => {
-    for (const lvl of [1, 2, 3, 4] as EsoLevel[]) {
-      const subset = CHALLENGES.filter((c) => c.level === lvl);
-      expect(subset.length).toBeGreaterThanOrEqual(10);
-      expect(subset.some((c) => c.type === 'algebra')).toBe(true);
-      expect(subset.some((c) => c.type === 'crypto')).toBe(true);
-      expect(subset.some((c) => c.type === 'riddle')).toBe(true);
+describe('OrbiX 45-minute multi-stage challenge bank', () => {
+  it('has 10 stars × 3 stages (30 challenges) covering algebra, crypto, and riddle on every star', () => {
+    expect(STAR_MISSIONS.length).toBe(10);
+    for (let i = 0; i < 10; i++) {
+      const star = getChallengeForStar('mix', i + 1, 'MATES1');
+      expect(star.star).toBe(i + 1);
+      expect(star.stages.length).toBe(3);
+      expect(star.stages[0].type).toBe('algebra');
+      expect(star.stages[1].type).toBe('crypto');
+      expect(star.stages[2].type).toBe('riddle');
     }
   });
 
-  it('every quadratic validNumbers entry strictly satisfies a*r^2 + b*r + c = 0', () => {
-    const quads = CHALLENGES.filter((c) => c.quad);
-    expect(quads.length).toBeGreaterThanOrEqual(4);
-    for (const q of quads) {
-      const [a, b, c] = q.quad!;
-      expect(q.validNumbers && q.validNumbers.length > 0).toBe(true);
-      for (const r of q.validNumbers!) {
+  it('every quadratic stage satisfies a*r² + b*r + c = 0 for all valid roots', () => {
+    const quads = STAR_MISSIONS.flatMap((m) => m.stages).filter((s) => s.quad);
+    expect(quads.length).toBeGreaterThanOrEqual(3);
+    for (const st of quads) {
+      const [a, b, c] = st.quad!;
+      for (const r of st.validNumbers!) {
         expect(a * r * r + b * r + c).toBeCloseTo(0, 9);
-        expect(validateChallengeAnswer(q, String(r))).toBe(true);
+        expect(validateStageAnswer(st, String(r))).toBe(true);
       }
     }
   });
 
-  it('every choice challenge contains at least one valid option', () => {
-    const choices = CHALLENGES.filter((c) => c.inputMode === 'choice');
-    for (const ch of choices) {
-      expect(ch.options && ch.options.length >= 2).toBe(true);
-      expect(ch.options!.some((opt) => validateChallengeAnswer(ch, opt))).toBe(true);
+  it('every Caesar cipher stage matches algorithmic shift strictly', () => {
+    const caesars = STAR_MISSIONS.flatMap((m) => m.stages).filter((s) => s.caesar);
+    expect(caesars.length).toBeGreaterThanOrEqual(5);
+    for (const st of caesars) {
+      const { word, shift } = st.caesar!;
+      expect(caesarShift(word, shift)).toBe(st.expression);
+      expect(validateStageAnswer(st, word)).toBe(true);
     }
   });
 
-  it('every Caesar cipher challenge matches algorithmic shift exactly', () => {
-    expect(caesarShift('LUNA', 1)).toBe('MVOB');
-    expect(caesarShift('NAVE', 2)).toBe('PCXG');
-    expect(caesarShift('MARTE', 3)).toBe('PDUWH');
-    expect(caesarShift('ORBITA', -1)).toBe(CHALLENGES.find((c) => c.id === 'l2-cry-3')!.expression);
-    expect(caesarShift('ASTRO', 4)).toBe(CHALLENGES.find((c) => c.id === 'l3-cry-1')!.expression);
-    expect(caesarShift('COSMOS', 5)).toBe(CHALLENGES.find((c) => c.id === 'l4-cry-1')!.expression);
+  it('every numeric-key crypto stage maps A=1..Z=26 strictly to the answer word', () => {
+    const numericCryptos = STAR_MISSIONS.flatMap((m) => m.stages).filter((s) => s.numericKey);
+    expect(numericCryptos.length).toBeGreaterThanOrEqual(5);
+    for (const st of numericCryptos) {
+      const decoded = numericKeyToWord(st.numericKey!);
+      expect(decoded).toBe(st.validTexts![0]);
+      expect(validateStageAnswer(st, decoded)).toBe(true);
+    }
   });
 
-  it('getChallengeForStar produces 10 unique challenges for every RoomLevel', () => {
-    const levels: RoomLevel[] = ['1', '2', '3', '4', 'mix'];
-    for (const lvl of levels) {
-      const ids = new Set<string>();
-      for (let star = 1; star <= 10; star++) {
-        const ch = getChallengeForStar(lvl, star, 'MATES1');
-        expect(ch).toBeDefined();
-        ids.add(ch.id);
+  it('every single stage accepts its solution and rejects blank input', () => {
+    for (const mission of STAR_MISSIONS) {
+      for (const st of mission.stages) {
+        expect(validateStageAnswer(st, '')).toBe(false);
+        if (st.inputMode === 'numeric') {
+          expect(st.validNumbers && st.validNumbers.length > 0).toBe(true);
+          expect(validateStageAnswer(st, String(st.validNumbers![0]))).toBe(true);
+        } else {
+          expect(st.validTexts && st.validTexts.length > 0).toBe(true);
+          expect(validateStageAnswer(st, st.validTexts![0])).toBe(true);
+        }
       }
-      expect(ids.size).toBe(10);
     }
   });
 });
