@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, Clock, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import { Check, Clock, RotateCcw, Send, X } from 'lucide-react';
 import { Challenge, ChallengeStage, validateStageAnswer } from '../data/challenges';
 import { ActiveEffect, CharacterId, resolveCharacter } from '../types/astro';
 import { astroSound } from '../utils/sound';
@@ -92,7 +92,6 @@ export function ChallengeModal({
   const [submitting, setSubmitting] = useState(false);
   const [cooldownSec, setCooldownSec] = useState(0);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [showHint, setShowHint] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const stage = challenge.stages[Math.min(stageIdx, 2)];
@@ -121,7 +120,7 @@ export function ChallengeModal({
     : 0;
 
   const isBlockedByAsteroids = activeEffect?.type === 'asteroids';
-  const speedBonusActive = elapsedSec < 180;
+  const speedBonusActive = elapsedSec < 60;
   const badge = TYPE_BADGES[stage.type];
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -153,7 +152,6 @@ export function ChallengeModal({
       window.setTimeout(() => {
         setStageIdx(next);
         setAnswer('');
-        setShowHint(false);
         setFeedback(null);
         setSubmitting(false);
       }, 650);
@@ -268,7 +266,7 @@ export function ChallengeModal({
             {fmtMmSs(elapsedSec)} · Fase {stageIdx + 1} de 3
           </span>
           <span className={speedBonusActive ? 'text-[#17786F]' : 'text-[#6D647B]'}>
-            {speedBonusActive ? '🎁 < 03:00: ¡Ganas cheto o boost!' : `+${challenge.points} pts al terminar`}
+            {speedBonusActive ? '🎁 < 01:00: ¡Ganas cheto o boost!' : `+${challenge.points} pts al terminar`}
           </span>
         </div>
 
@@ -280,29 +278,6 @@ export function ChallengeModal({
         {stage.expression && (
           <div className="mt-3 break-words rounded-2xl border-[3px] border-[#1F1B2E] bg-[#1B2040] px-4 py-4 text-center font-mono text-base font-bold tracking-wide text-[#FFD166] shadow-[0_4px_0_#0A0C1B] sm:text-xl">
             {stage.expression}
-          </div>
-        )}
-
-        {/* Optional Hint */}
-        {stage.hint && (
-          <div className="mt-3">
-            {showHint ? (
-              <div className="rounded-xl border-2 border-[#1F1B2E] bg-[#FEF3C7] px-3 py-2 text-xs font-bold text-[#5C3D00]">
-                <Sparkles className="mr-1 inline h-3.5 w-3.5 text-[#D97706]" />
-                {stage.hint}
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  astroSound.playClick();
-                  setShowHint(true);
-                }}
-                className="font-game text-xs font-bold text-[#7B61FF] underline decoration-2 underline-offset-2"
-              >
-                ¿Necesitas una pista del Comandante?
-              </button>
-            )}
           </div>
         )}
 

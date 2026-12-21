@@ -25,7 +25,7 @@ import {
   Team,
   resolveCharacter,
 } from '../types/astro';
-import { ADMIN_PIN, IS_SUPABASE_CONFIGURED } from '../services/supabaseClient';
+import { ADMIN_PIN } from '../services/supabaseClient';
 import {
   SINGLE_ROOM_CODE,
   adminAdjustPowerup,
@@ -187,9 +187,6 @@ export function AdminPage() {
             <h1 className="font-game text-xl font-bold text-[#FFF8EB]">
               Estación de Control · OrbiX
             </h1>
-            <p className="font-mono text-[11px] font-bold text-[#A5B4FC]">
-              {IS_SUPABASE_CONFIGURED ? '● LIVE Supabase Realtime' : '● LIVE Modo Demo Local'} · {teams.length} equipos
-            </p>
           </div>
         </div>
 
