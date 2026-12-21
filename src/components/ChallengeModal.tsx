@@ -121,9 +121,6 @@ export function ChallengeModal({
                 <span className="rounded-lg border-2 border-[#1F1B2E] bg-[#FFD166] px-2 py-0.5 font-game text-[11px] font-bold text-[#1F1B2E]">
                   ESTRELLA {starNumber}
                 </span>
-                <span className="rounded-lg border-2 border-[#1F1B2E] bg-[#1B2040] px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-                  {challenge.level}.º ESO
-                </span>
                 <span
                   className="rounded-lg border-2 border-[#1F1B2E] px-2 py-0.5 font-game text-[10px] font-bold text-white"
                   style={{ backgroundColor: badge.bg }}

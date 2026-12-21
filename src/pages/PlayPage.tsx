@@ -13,6 +13,7 @@ import {
 } from '../types/astro';
 import { getChallengeForStar, validateChallengeAnswer } from '../data/challenges';
 import {
+  SINGLE_ROOM_CODE,
   clearMyTeamId,
   clearTeamEffect,
   ensureRoom,
@@ -39,7 +40,7 @@ import { DialogueOverlay, DialogueScene } from '../components/DialogueOverlay';
 
 export function PlayPage() {
   const { roomCode: rawCode } = useParams<{ roomCode: string }>();
-  const roomCode = normalizeRoomCode(rawCode || 'MATES1');
+  const roomCode = normalizeRoomCode(rawCode || SINGLE_ROOM_CODE);
   const navigate = useNavigate();
 
   const [room, setRoom] = useState<Room | null>(null);
@@ -167,7 +168,7 @@ export function PlayPage() {
 
   const activeChallenge = useMemo(() => {
     if (!activeStar || !room) return null;
-    return getChallengeForStar(room.active_level, activeStar, room.code);
+    return getChallengeForStar('mix', activeStar, room.code);
   }, [activeStar, room]);
 
   const rivals = useMemo(

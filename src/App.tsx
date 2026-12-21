@@ -11,6 +11,7 @@ export default function App() {
         <StarfieldBackground />
         <Routes>
           <Route path="/" element={<LobbyPage />} />
+          <Route path="/play" element={<PlayPage />} />
           <Route path="/play/:roomCode" element={<PlayPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

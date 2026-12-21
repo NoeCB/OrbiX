@@ -19,23 +19,20 @@ import {
 import {
   ALL_POWERUPS,
   GameEvent,
-  LEVEL_LABELS,
   OFFICIAL_ASSETS,
   POWERUP_META,
   Room,
-  RoomLevel,
   Team,
   resolveCharacter,
 } from '../types/astro';
 import { ADMIN_PIN, IS_SUPABASE_CONFIGURED } from '../services/supabaseClient';
 import {
+  SINGLE_ROOM_CODE,
   adminAdjustPowerup,
   ensureRoom,
   getEvents,
   getTeams,
   kickTeam,
-  listRooms,
-  normalizeRoomCode,
   resetRoom,
   spawnDemoBotTeam,
   subscribeRoom,
@@ -44,7 +41,6 @@ import {
 import { astroSound } from '../utils/sound';
 import { StarMap } from '../components/StarMap';
 
-const ROOM_LEVELS: RoomLevel[] = ['1', '2', '3', '4', 'mix'];
 type EventFilter = 'all' | 'sabotage' | 'progress';
 
 export function AdminPage() {
@@ -55,9 +51,6 @@ export function AdminPage() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
-  const [roomCodeInput, setRoomCodeInput] = useState('MATES1');
-  const [activeCode, setActiveCode] = useState('MATES1');
-  const [knownRooms, setKnownRooms] = useState<Room[]>([]);
   const [room, setRoom] = useState<Room | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [events, setEvents] = useState<GameEvent[]>([]);
@@ -65,26 +58,24 @@ export function AdminPage() {
   const [giftOpenFor, setGiftOpenFor] = useState<string | null>(null);
   const [copiedLogs, setCopiedLogs] = useState(false);
 
-  const refresh = useCallback(async (code: string) => {
-    const [r, t, ev, all] = await Promise.all([
-      ensureRoom(code),
-      getTeams(code),
-      getEvents(code),
-      listRooms(),
+  const refresh = useCallback(async () => {
+    const [r, t, ev] = await Promise.all([
+      ensureRoom(SINGLE_ROOM_CODE),
+      getTeams(SINGLE_ROOM_CODE),
+      getEvents(SINGLE_ROOM_CODE),
     ]);
     setRoom(r);
     setTeams(t);
     setEvents(ev);
-    setKnownRooms(all);
   }, []);
 
   // Zero-refresh Realtime subscription
   useEffect(() => {
     if (!unlocked) return;
-    refresh(activeCode);
-    const unsub = subscribeRoom(activeCode, () => refresh(activeCode));
+    refresh();
+    const unsub = subscribeRoom(SINGLE_ROOM_CODE, refresh);
     return () => unsub();
-  }, [unlocked, activeCode, refresh]);
+  }, [unlocked, refresh]);
 
   const handlePinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,15 +146,6 @@ export function AdminPage() {
     );
   }
 
-  const handleOpenRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = normalizeRoomCode(roomCodeInput);
-    if (!code) return;
-    astroSound.playClick();
-    await ensureRoom(code);
-    setActiveCode(code);
-  };
-
   const filteredEvents = events.filter((ev) => {
     if (eventFilter === 'all') return true;
     if (eventFilter === 'sabotage') {
@@ -195,7 +177,7 @@ export function AdminPage() {
 
   return (
     <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-7xl flex-col gap-4 px-3 py-4 sm:px-5">
-      {/* Header — Retro-Illustrated Control Deck */}
+      {/* Header — Retro-Illustrated Control Deck (single shared room) */}
       <header className="card-slate flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
         <div className="flex items-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-[#1F1B2E] bg-[#7B61FF]">
@@ -206,97 +188,17 @@ export function AdminPage() {
               Estación de Control · OrbiX
             </h1>
             <p className="font-mono text-[11px] font-bold text-[#A5B4FC]">
-              {IS_SUPABASE_CONFIGURED ? '● LIVE Supabase Realtime' : '● LIVE Modo Demo Local'} · Sala:{' '}
-              <span className="text-[#FFD166]">{activeCode}</span>
+              {IS_SUPABASE_CONFIGURED ? '● LIVE Supabase Realtime' : '● LIVE Modo Demo Local'} · {teams.length} equipos
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="btn-juicy btn-cream flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-xs font-bold"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Ir al Lobby
-        </button>
-      </header>
-
-      {/* Room Controls */}
-      <section className="card-slate grid grid-cols-1 gap-4 rounded-2xl p-4 lg:grid-cols-[1.05fr_1fr_auto]">
-        <form onSubmit={handleOpenRoom} className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[150px] flex-1">
-            <label htmlFor="admin-room" className="mb-1 block font-mono text-[10px] font-bold uppercase text-[#A5B4FC]">
-              Crear / abrir sala
-            </label>
-            <input
-              id="admin-room"
-              type="text"
-              value={roomCodeInput}
-              onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-              className="input-deck h-11 w-full rounded-xl px-3 font-game text-sm font-bold uppercase"
-            />
-          </div>
-          <button
-            type="submit"
-            className="btn-juicy btn-turquoise h-11 rounded-xl px-4 text-xs font-bold"
-          >
-            Abrir
-          </button>
-          {knownRooms.length > 1 && (
-            <div className="flex w-full flex-wrap gap-1 pt-1">
-              {knownRooms.map((kr) => (
-                <button
-                  key={kr.code}
-                  type="button"
-                  onClick={() => {
-                    setRoomCodeInput(kr.code);
-                    setActiveCode(kr.code);
-                  }}
-                  className={`rounded-lg border-2 px-2 py-0.5 font-mono text-[10px] font-bold ${
-                    kr.code === activeCode
-                      ? 'border-[#FFD166] bg-[#FFD166] text-[#1F1B2E]'
-                      : 'border-[#3C4682] bg-[#13162E] text-[#A5B4FC]'
-                  }`}
-                >
-                  {kr.code}
-                </button>
-              ))}
-            </div>
-          )}
-        </form>
-
-        {/* Active Level Selector */}
-        <div>
-          <span className="mb-1 block font-mono text-[10px] font-bold uppercase text-[#A5B4FC]">
-            Nivel activo de la sala
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {ROOM_LEVELS.map((lvl) => (
-              <button
-                key={lvl}
-                type="button"
-                onClick={() => {
-                  astroSound.playClick();
-                  updateRoom(activeCode, { active_level: lvl });
-                }}
-                className={`btn-juicy min-h-[42px] rounded-xl px-3 text-xs font-bold ${
-                  room?.active_level === lvl ? 'btn-violet' : 'btn-slate'
-                }`}
-              >
-                {LEVEL_LABELS[lvl]}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Pause / +Bot / Reset */}
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
               astroSound.playClick();
-              updateRoom(activeCode, {
+              updateRoom(SINGLE_ROOM_CODE, {
                 status: room?.status === 'paused' ? 'active' : 'paused',
               });
             }}
@@ -312,9 +214,9 @@ export function AdminPage() {
             type="button"
             onClick={() => {
               astroSound.playClick();
-              spawnDemoBotTeam(activeCode);
+              spawnDemoBotTeam(SINGLE_ROOM_CODE);
             }}
-            className="btn-juicy btn-violet flex h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-bold"
+            className="btn-juicy btn-violet flex h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold"
           >
             <Bot className="h-4 w-4" />
             + Bot
@@ -323,18 +225,27 @@ export function AdminPage() {
           <button
             type="button"
             onClick={() => {
-              if (window.confirm(`¿Reiniciar el progreso de todos los equipos en ${activeCode}?`)) {
+              if (window.confirm('¿Reiniciar el progreso de todos los equipos?')) {
                 astroSound.playError();
-                resetRoom(activeCode);
+                resetRoom(SINGLE_ROOM_CODE);
               }
             }}
-            className="btn-juicy btn-coral flex h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-bold"
+            className="btn-juicy btn-coral flex h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold"
           >
             <RotateCcw className="h-4 w-4" />
             Reiniciar
           </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="btn-juicy btn-cream flex h-11 items-center gap-2 rounded-xl px-4 text-xs font-bold"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Lobby
+          </button>
         </div>
-      </section>
+      </header>
 
       {/* Main Content: Mini-map + Table + Realtime Console */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_390px]">
@@ -346,7 +257,7 @@ export function AdminPage() {
               </span>
               <button
                 type="button"
-                onClick={() => refresh(activeCode)}
+                onClick={refresh}
                 className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#A5B4FC]"
               >
                 <RefreshCw className="h-3 w-3" /> Sincronizar
@@ -373,7 +284,7 @@ export function AdminPage() {
                   {teams.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-10 text-center font-bold text-[#A5B4FC]">
-                        Aún no hay equipos en <strong>{activeCode}</strong>. Abre otra pestaña o pulsa <strong>+ Bot</strong>.
+                        Aún no hay equipos conectados. Abre otra pestaña o pulsa <strong>+ Bot</strong>.
                       </td>
                     </tr>
                   ) : (
@@ -442,7 +353,7 @@ export function AdminPage() {
                                   <div key={p} className="flex items-center gap-0.5 rounded bg-[#242B54] px-1 py-0.5">
                                     <button
                                       type="button"
-                                      onClick={() => adminAdjustPowerup(activeCode, t.id, p, 'add')}
+                                      onClick={() => adminAdjustPowerup(SINGLE_ROOM_CODE, t.id, p, 'add')}
                                       title={`Regalar ${POWERUP_META[p].name}`}
                                       className="px-1 text-[11px]"
                                     >
@@ -450,7 +361,7 @@ export function AdminPage() {
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => adminAdjustPowerup(activeCode, t.id, p, 'remove')}
+                                      onClick={() => adminAdjustPowerup(SINGLE_ROOM_CODE, t.id, p, 'remove')}
                                       title={`Quitar ${POWERUP_META[p].name}`}
                                       className="px-0.5 text-[#FF6B6B]"
                                     >
@@ -475,7 +386,7 @@ export function AdminPage() {
                                 type="button"
                                 onClick={() => {
                                   if (window.confirm(`¿Expulsar a ${t.name}?`)) {
-                                    kickTeam(activeCode, t.id);
+                                    kickTeam(SINGLE_ROOM_CODE, t.id);
                                   }
                                 }}
                                 title="Expulsar equipo"
@@ -512,7 +423,6 @@ export function AdminPage() {
             </button>
           </div>
 
-          {/* Filter tabs */}
           <div className="mb-3 grid grid-cols-3 gap-1.5">
             {[
               { id: 'all', label: 'Todos' },

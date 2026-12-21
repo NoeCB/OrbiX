@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   GraduationCap,
@@ -15,18 +15,14 @@ import {
   TRAIL_COLORS,
   TrailColor,
 } from '../types/astro';
-import { joinTeam, normalizeRoomCode } from '../services/gameBackend';
+import { SINGLE_ROOM_CODE, joinTeam } from '../services/gameBackend';
 import { IS_SUPABASE_CONFIGURED } from '../services/supabaseClient';
 import { astroSound } from '../utils/sound';
 import { LaunchCinematic } from '../components/LaunchCinematic';
 
 export function LobbyPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
 
-  const [roomCode, setRoomCode] = useState(
-    () => normalizeRoomCode(searchParams.get('room') || '') || 'MATES1'
-  );
   const [teamName, setTeamName] = useState('');
   const [character, setCharacter] = useState<CharacterId>('boy');
   const [waveTick, setWaveTick] = useState(0);
@@ -35,7 +31,6 @@ export function LobbyPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showCinematic, setShowCinematic] = useState(false);
-  const [pendingRoom, setPendingRoom] = useState<string | null>(null);
 
   const handleSelectChar = (id: CharacterId) => {
     setCharacter(id);
@@ -45,14 +40,8 @@ export function LobbyPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const code = normalizeRoomCode(roomCode);
     const cleanName = teamName.trim();
 
-    if (code.length < 2) {
-      setError('Escribe un código de sala válido (mín. 2 letras).');
-      astroSound.playError();
-      return;
-    }
     if (!cleanName) {
       setError('¡Poned un nombre chulo a vuestro equipo!');
       astroSound.playError();
@@ -62,16 +51,15 @@ export function LobbyPage() {
     setError(null);
     setLoading(true);
     try {
-      await joinTeam(code, {
+      await joinTeam(SINGLE_ROOM_CODE, {
         name: cleanName,
         rocket_skin: character,
         trail_color: trail,
       });
-      setPendingRoom(code);
       setShowCinematic(true);
     } catch (err) {
       console.error(err);
-      setError('No se pudo conectar a la sala. Comprueba la conexión o la sala.');
+      setError('No se pudo conectar a la expedición. Comprueba la conexión.');
       astroSound.playError();
     } finally {
       setLoading(false);
@@ -80,9 +68,7 @@ export function LobbyPage() {
 
   const finishCinematic = () => {
     setShowCinematic(false);
-    if (pendingRoom) {
-      navigate(`/play/${pendingRoom}`);
-    }
+    navigate('/play');
   };
 
   return (
@@ -219,7 +205,7 @@ export function LobbyPage() {
               );
             })}
           </div>
-          {/* Mobile speech bubble below cards for small screens */}
+          {/* Mobile speech bubble below cards */}
           <div className="mt-2.5 text-center sm:hidden">
             <span className="inline-block rounded-2xl border-2 border-[#1F1B2E] bg-white px-3 py-1 text-xs font-extrabold text-[#1F1B2E]">
               «{CHARACTERS.find((c) => c.id === character)?.greeting}»
@@ -227,46 +213,29 @@ export function LobbyPage() {
           </div>
         </div>
 
-        {/* Inputs: Room Code & Team Name */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="room-code" className="mb-1 block font-game text-xs font-bold uppercase text-[#5C5368]">
-              2. Código de sala
-            </label>
-            <input
-              id="room-code"
-              type="text"
-              maxLength={20}
-              value={roomCode}
-              onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-              placeholder="MATES1"
-              className="input-illustrated h-12 w-full rounded-2xl px-4 font-game text-base font-bold uppercase tracking-wider"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="team-name" className="mb-1 block font-game text-xs font-bold uppercase text-[#5C5368]">
-              3. Nombre del equipo
-            </label>
-            <input
-              id="team-name"
-              type="text"
-              maxLength={28}
-              value={teamName}
-              onChange={(e) => {
-                setTeamName(e.target.value);
-                setError(null);
-              }}
-              placeholder="Ej: Los Cuánticos"
-              className="input-illustrated h-12 w-full rounded-2xl px-4 font-bold text-base"
-            />
-          </div>
+        {/* Team Name Input (single shared room!) */}
+        <div>
+          <label htmlFor="team-name" className="mb-1 block font-game text-xs font-bold uppercase text-[#5C5368]">
+            2. Nombre del equipo
+          </label>
+          <input
+            id="team-name"
+            type="text"
+            maxLength={28}
+            value={teamName}
+            onChange={(e) => {
+              setTeamName(e.target.value);
+              setError(null);
+            }}
+            placeholder="Ej: Los Cuánticos"
+            className="input-illustrated h-12 w-full rounded-2xl px-4 text-base font-bold"
+          />
         </div>
 
         {/* Exhaust Trail Color Picker */}
         <div>
           <span className="mb-2 block font-game text-xs font-bold uppercase text-[#5C5368]">
-            4. Color de estela del cohete
+            3. Color de estela del cohete
           </span>
           <div className="flex flex-wrap gap-2">
             {TRAIL_COLORS.map((t) => {

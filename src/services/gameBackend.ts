@@ -16,6 +16,8 @@ import {
 } from '../types/astro';
 import { IS_SUPABASE_CONFIGURED, supabase } from './supabaseClient';
 
+export const SINGLE_ROOM_CODE = 'MATES1';
+
 const DEMO_STORE_KEY = 'orbix_demo_store_v2';
 const BROADCAST_CHANNEL = 'orbix_realtime_v2';
 
@@ -169,8 +171,8 @@ function sortTeams(list: Team[]): Team[] {
  *  ROOMS
  * ============================================================================ */
 
-export async function ensureRoom(rawCode: string, activeLevel: RoomLevel = 'mix'): Promise<Room> {
-  const code = normalizeRoomCode(rawCode) || 'MATES1';
+export async function ensureRoom(rawCode: string = SINGLE_ROOM_CODE, activeLevel: RoomLevel = 'mix'): Promise<Room> {
+  const code = normalizeRoomCode(rawCode) || SINGLE_ROOM_CODE;
 
   if (IS_SUPABASE_CONFIGURED && supabase) {
     const { data: existing } = await supabase.from('rooms').select('*').eq('code', code).maybeSingle();

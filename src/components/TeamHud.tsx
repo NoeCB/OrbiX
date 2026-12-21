@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Crosshair, LogOut, Shield, Volume2, VolumeX, X } from 'lucide-react';
 import {
   ALL_POWERUPS,
-  LEVEL_LABELS,
   POWERUP_META,
   PowerupType,
   Room,
@@ -67,9 +66,6 @@ export function TeamHud({
               <span className="truncate font-game text-sm font-bold text-[#1F1B2E] sm:text-base">
                 {myTeam.name}
               </span>
-              <span className="rounded-md border-[1.5px] border-[#1F1B2E] bg-[#7B61FF] px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
-                {room.code}
-              </span>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2.5 font-game text-xs font-bold text-[#3B3552]">
               <span>
@@ -77,9 +73,6 @@ export function TeamHud({
               </span>
               <span>
                 🏆 <strong className="text-[#17786F]">{myTeam.score} pts</strong>
-              </span>
-              <span className="hidden text-[10px] font-bold text-[#5C5368] sm:inline">
-                {LEVEL_LABELS[room.active_level]}
               </span>
               {myTeam.shield_active && (
                 <span className="inline-flex items-center gap-0.5 rounded-md border border-[#1F1B2E] bg-[#FFD166] px-1.5 text-[10px] font-bold text-[#1F1B2E]">
