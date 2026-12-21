@@ -284,7 +284,6 @@ export function PlayPage() {
   }
 
   const myChar = resolveCharacter(myTeam.rocket_skin);
-  const nextStar = Math.min(TOTAL_STARS, myTeam.current_node + 1);
   const finished = myTeam.current_node >= TOTAL_STARS;
   const sabotageEffectReady = Boolean(
     myTeam.active_effect && activeEffectKey && alertAckedKey === activeEffectKey
@@ -316,7 +315,6 @@ export function PlayPage() {
           navigate('/');
         }}
         onUsePowerup={handleUsePowerup}
-        onExploreStar={() => setActiveStar(nextStar)}
       />
 
       {/* Victory Podium Card (Star 10 reached) */}

@@ -20,7 +20,6 @@ interface TeamHudProps {
   onToggleMute: () => void;
   onExit: () => void;
   onUsePowerup: (type: PowerupType, targetId: string | null) => void;
-  onExploreStar: () => void;
 }
 
 export function TeamHud({
@@ -31,12 +30,9 @@ export function TeamHud({
   onToggleMute,
   onExit,
   onUsePowerup,
-  onExploreStar,
 }: TeamHudProps) {
   const [targetingPowerup, setTargetingPowerup] = useState<PowerupType | null>(null);
   const myChar = resolveCharacter(myTeam.rocket_skin);
-  const nextStar = Math.min(TOTAL_STARS, myTeam.current_node + 1);
-  const finished = myTeam.current_node >= TOTAL_STARS;
 
   const handleInventoryClick = (type: PowerupType) => {
     if ((myTeam.powerups[type] ?? 0) <= 0) return;
@@ -104,55 +100,37 @@ export function TeamHud({
         </button>
       </div>
 
-      {/* BOTTOM FLOATING BAR: CHETOS INVENTORY + MAIN EXPLORE CTA */}
+      {/* BOTTOM FLOATING BAR: CHETOS INVENTORY */}
       <div className="fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 sm:bottom-4">
-        <div className="card-slate flex w-full max-w-4xl flex-wrap items-center justify-between gap-2.5 rounded-3xl px-3 py-2.5 sm:px-4">
-          {/* Chetos Inventory */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {ALL_POWERUPS.map((type) => {
-              const meta = POWERUP_META[type];
-              const count = myTeam.powerups[type] ?? 0;
-              const noRivals = meta.offensive && rivals.length === 0;
-              const disabled = count <= 0 || noRivals || room.status === 'paused';
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  disabled={disabled}
-                  title={noRivals ? 'Sin rivales conectados' : meta.description}
-                  onClick={() => handleInventoryClick(type)}
-                  style={{
-                    backgroundColor: meta.bgColor,
-                    color: meta.textColor,
-                    ['--btn-shadow' as string]: meta.borderDark,
-                    boxShadow: `0 4px 0 ${meta.borderDark}`,
-                  }}
-                  className="btn-juicy flex min-h-[42px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold"
-                >
-                  <span className="text-base leading-none">{meta.emoji}</span>
-                  <span className="hidden md:inline">{meta.shortName}</span>
-                  <span className="rounded-md bg-[#1F1B2E]/20 px-1.5 py-0.5 font-mono text-[11px] font-bold">
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Primary Launch Challenge CTA */}
-          {!finished && (
-            <button
-              type="button"
-              disabled={room.status === 'paused'}
-              onClick={() => {
-                astroSound.playClick();
-                onExploreStar();
-              }}
-              className="btn-juicy btn-gold flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-2xl px-5 text-sm font-bold sm:flex-none sm:text-base"
-            >
-              ⭐ ¡Estrella {nextStar}!
-            </button>
-          )}
+        <div className="card-slate flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-3xl px-3 py-2.5 sm:px-4">
+          {ALL_POWERUPS.map((type) => {
+            const meta = POWERUP_META[type];
+            const count = myTeam.powerups[type] ?? 0;
+            const noRivals = meta.offensive && rivals.length === 0;
+            const disabled = count <= 0 || noRivals || room.status === 'paused';
+            return (
+              <button
+                key={type}
+                type="button"
+                disabled={disabled}
+                title={noRivals ? 'Sin rivales conectados' : meta.description}
+                onClick={() => handleInventoryClick(type)}
+                style={{
+                  backgroundColor: meta.bgColor,
+                  color: meta.textColor,
+                  ['--btn-shadow' as string]: meta.borderDark,
+                  boxShadow: `0 4px 0 ${meta.borderDark}`,
+                }}
+                className="btn-juicy flex min-h-[42px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold"
+              >
+                <span className="text-base leading-none">{meta.emoji}</span>
+                <span className="hidden md:inline">{meta.shortName}</span>
+                <span className="rounded-md bg-[#1F1B2E]/20 px-1.5 py-0.5 font-mono text-[11px] font-bold">
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
