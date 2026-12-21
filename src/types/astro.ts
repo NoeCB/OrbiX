@@ -4,7 +4,10 @@ export type RoomLevel = '1' | '2' | '3' | '4' | 'mix';
 
 export type RoomStatus = 'waiting' | 'active' | 'paused' | 'finished';
 
-export type RocketSkin = 'retro' | 'alien' | 'pixel' | 'neon' | 'cat';
+export type CharacterId = 'boy' | 'girl' | 'cat';
+
+/** Compatible with legacy skin IDs stored in older DB rows */
+export type RocketSkin = CharacterId | 'retro' | 'alien' | 'pixel' | 'neon';
 
 export type TrailColor = 'fire' | 'plasma' | 'rainbow' | 'toxic' | 'nebula';
 
@@ -19,8 +22,8 @@ export interface ActiveEffect {
   byTeamName: string;
   byTeamId?: string;
   startedAt: number;
-  expiresAt?: number; // used by freeze (12s) and gravity (10s)
-  asteroidsRemaining?: number; // used by asteroids (6)
+  expiresAt?: number;
+  asteroidsRemaining?: number;
 }
 
 export interface Room {
@@ -55,34 +58,79 @@ export interface GameEvent {
   created_at: string;
 }
 
-export interface RocketSkinMeta {
-  id: RocketSkin;
+export interface CharacterMeta {
+  id: CharacterId;
   name: string;
-  tagline: string;
+  title: string;
+  img: string;
+  greeting: string;
   accent: string;
+  accentDark: string;
+  badgeBg: string;
 }
 
-export const ROCKET_SKINS: RocketSkinMeta[] = [
-  { id: 'retro', name: 'Clásico Retro', tagline: 'Aleta cromada vintage', accent: '#f97316' },
-  { id: 'alien', name: 'Nave Alien', tagline: 'Platillo de plasma', accent: '#34d399' },
-  { id: 'pixel', name: 'Pixel-Art 8-bit', tagline: 'Gloria arcade', accent: '#38bdf8' },
-  { id: 'neon', name: 'Caza Neón', tagline: 'Interceptor synth', accent: '#c084fc' },
-  { id: 'cat', name: 'Gato Astral', tagline: 'Bigotes cósmicos', accent: '#fb7185' },
+export const OFFICIAL_ASSETS = {
+  boy: '/characters/boy.png',
+  girl: '/characters/girl.png',
+  cat: '/characters/cat.png',
+  commander: '/characters/commander.png',
+  commanderAlert: '/characters/commander-alert.png',
+  rocket: '/characters/rocket.png',
+} as const;
+
+export const CHARACTERS: CharacterMeta[] = [
+  {
+    id: 'boy',
+    name: 'Leo',
+    title: 'Chico Astronauta',
+    img: OFFICIAL_ASSETS.boy,
+    greeting: '¡Ey, hola! ¿Listos para despegar?',
+    accent: '#3B82F6',
+    accentDark: '#1D4ED8',
+    badgeBg: '#DBEAFE',
+  },
+  {
+    id: 'girl',
+    name: 'Nova',
+    title: 'Chica Astronauta',
+    img: OFFICIAL_ASSETS.girl,
+    greeting: '¡Ey, hola! ¿Listos para despegar?',
+    accent: '#FF6B6B',
+    accentDark: '#C94242',
+    badgeBg: '#FFE4E4',
+  },
+  {
+    id: 'cat',
+    name: 'Misi',
+    title: 'Gato Astronauta',
+    img: OFFICIAL_ASSETS.cat,
+    greeting: '¡Miau! ¡A por las estrellas!',
+    accent: '#FFD166',
+    accentDark: '#C99A2E',
+    badgeBg: '#FEF3C7',
+  },
 ];
+
+export function resolveCharacter(skin: RocketSkin | string | undefined): CharacterMeta {
+  if (skin === 'girl' || skin === 'alien' || skin === 'neon') return CHARACTERS[1];
+  if (skin === 'cat') return CHARACTERS[2];
+  return CHARACTERS[0];
+}
 
 export interface TrailColorMeta {
   id: TrailColor;
   name: string;
   colors: [string, string, string];
-  glow: string;
+  solid: string;
+  dark: string;
 }
 
 export const TRAIL_COLORS: TrailColorMeta[] = [
-  { id: 'fire', name: 'Fuego Solar', colors: ['#fef08a', '#f97316', '#ef4444'], glow: 'rgba(249,115,22,0.75)' },
-  { id: 'plasma', name: 'Plasma Azul', colors: ['#e0f2fe', '#22d3ee', '#2563eb'], glow: 'rgba(34,211,238,0.75)' },
-  { id: 'rainbow', name: 'Arcoíris', colors: ['#fb7185', '#fbbf24', '#34d399'], glow: 'rgba(167,139,250,0.75)' },
-  { id: 'toxic', name: 'Verde Tóxico', colors: ['#ecfccb', '#84cc16', '#10b981'], glow: 'rgba(132,204,22,0.75)' },
-  { id: 'nebula', name: 'Nebulosa Violeta', colors: ['#f5d0fe', '#c084fc', '#6366f1'], glow: 'rgba(192,132,252,0.75)' },
+  { id: 'fire', name: 'Fuego Solar', colors: ['#FFF3B0', '#FF9F1C', '#FF6B6B'], solid: '#FF9F1C', dark: '#C76D00' },
+  { id: 'plasma', name: 'Turquesa', colors: ['#E0FBF7', '#2EC4B6', '#168AAD'], solid: '#2EC4B6', dark: '#1B8278' },
+  { id: 'rainbow', name: 'Arcoíris', colors: ['#FF6B6B', '#FFD166', '#2EC4B6'], solid: '#7B61FF', dark: '#5239CC' },
+  { id: 'toxic', name: 'Menta Ácida', colors: ['#ECFCCB', '#84CC16', '#2EC4B6'], solid: '#84CC16', dark: '#4D7C0F' },
+  { id: 'nebula', name: 'Violeta', colors: ['#F3E8FF', '#9B87F5', '#7B61FF'], solid: '#7B61FF', dark: '#4C33BF' },
 ];
 
 export interface PowerupMeta {
@@ -92,7 +140,9 @@ export interface PowerupMeta {
   emoji: string;
   description: string;
   offensive: boolean;
-  colorClass: string;
+  bgColor: string;
+  borderDark: string;
+  textColor: string;
 }
 
 export const POWERUP_META: Record<PowerupType, PowerupMeta> = {
@@ -101,27 +151,33 @@ export const POWERUP_META: Record<PowerupType, PowerupMeta> = {
     name: 'Rayo Congelador',
     shortName: 'Congelar',
     emoji: '❄️',
-    description: 'Congela la pantalla rival 12 s',
+    description: 'Congela la pantalla del rival 12 s',
     offensive: true,
-    colorClass: 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200',
+    bgColor: '#72DDF7',
+    borderDark: '#1E6091',
+    textColor: '#0F2A44',
   },
   asteroids: {
     id: 'asteroids',
     name: 'Lluvia de Asteroides',
     shortName: 'Asteroides',
     emoji: '☄️',
-    description: '6 asteroides bloquean su respuesta',
+    description: '6 rocas bloquean su respuesta',
     offensive: true,
-    colorClass: 'border-amber-400/50 bg-amber-500/15 text-amber-200',
+    bgColor: '#FFB703',
+    borderDark: '#9A5B00',
+    textColor: '#2B1B05',
   },
   gravity: {
     id: 'gravity',
     name: 'Gravedad Invertida',
     shortName: 'Gravedad',
     emoji: '🔄',
-    description: 'Gira su reto 180° durante 10 s',
+    description: 'Gira su pizarra 180° durante 10 s',
     offensive: true,
-    colorClass: 'border-violet-400/50 bg-violet-500/15 text-violet-200',
+    bgColor: '#9B87F5',
+    borderDark: '#4C33BF',
+    textColor: '#1E1540',
   },
   hyperspace: {
     id: 'hyperspace',
@@ -130,7 +186,9 @@ export const POWERUP_META: Record<PowerupType, PowerupMeta> = {
     emoji: '⚡',
     description: 'Avanza 1 estrella al instante',
     offensive: false,
-    colorClass: 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200',
+    bgColor: '#2EC4B6',
+    borderDark: '#157A70',
+    textColor: '#0C2D2A',
   },
   shield: {
     id: 'shield',
@@ -139,7 +197,9 @@ export const POWERUP_META: Record<PowerupType, PowerupMeta> = {
     emoji: '🛡️',
     description: 'Bloquea el próximo sabotaje',
     offensive: false,
-    colorClass: 'border-sky-400/50 bg-sky-500/15 text-sky-200',
+    bgColor: '#FFD166',
+    borderDark: '#B3801A',
+    textColor: '#2E2105',
   },
 };
 

@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  Activity,
-  LogOut,
-  Rocket,
-  Trophy,
-} from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import {
   GameEvent,
   POWERUP_META,
@@ -14,6 +9,7 @@ import {
   Room,
   TOTAL_STARS,
   Team,
+  resolveCharacter,
 } from '../types/astro';
 import { getChallengeForStar, validateChallengeAnswer } from '../data/challenges';
 import {
@@ -39,7 +35,7 @@ import {
   GlobalPauseOverlay,
   SabotageToast,
 } from '../components/SabotageOverlays';
-import { RocketAvatar } from '../components/RocketAvatar';
+import { DialogueOverlay, DialogueScene } from '../components/DialogueOverlay';
 
 export function PlayPage() {
   const { roomCode: rawCode } = useParams<{ roomCode: string }>();
@@ -48,22 +44,26 @@ export function PlayPage() {
 
   const [room, setRoom] = useState<Room | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
-  const [events, setEvents] = useState<GameEvent[]>([]);
+  const [, setEvents] = useState<GameEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeStar, setActiveStar] = useState<number | null>(null);
+  const [dialogue, setDialogue] = useState<DialogueScene | null>(null);
+  const [alertAckedKey, setAlertAckedKey] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => astroSound.isMuted());
 
   const toastTimerRef = useRef<number | null>(null);
-  const lastEffectKeyRef = useRef<string | null>(null);
+  const welcomedRef = useRef(false);
+  const seenEffectKeyRef = useRef<string | null>(null);
   const myTeamId = getMyTeamId(roomCode);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3600);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3400);
   }, []);
 
+  // Seamless live refresh via Realtime (NO browser page reload!)
   const refresh = useCallback(async () => {
     const [r, t, ev] = await Promise.all([
       ensureRoom(roomCode),
@@ -96,33 +96,59 @@ export function PlayPage() {
     [teams, myTeamId]
   );
 
-  // If kicked from room, send back to lobby gracefully
+  // Redirect gently if kicked from room
   useEffect(() => {
-    if (!loading && myTeamId && teams.length >= 0 && !myTeam) {
+    if (!loading && myTeamId && !myTeam) {
       clearMyTeamId(roomCode);
       navigate(`/?room=${roomCode}`, { replace: true });
     }
-  }, [loading, myTeamId, myTeam, teams.length, roomCode, navigate]);
+  }, [loading, myTeamId, myTeam, roomCode, navigate]);
 
-  // Trigger audio/toast when a new sabotage lands on us
+  // 1) WELCOME LAYTON DIALOGUE (once when entering map)
+  useEffect(() => {
+    if (!myTeam || welcomedRef.current) return;
+    welcomedRef.current = true;
+    const myChar = resolveCharacter(myTeam.rocket_skin);
+    setDialogue({
+      kind: 'standard',
+      id: `welcome-${myTeam.id}`,
+      lines: [
+        {
+          speaker: 'commander',
+          text: `¡Ah, hola, ${myTeam.name}! Bienvenidos a la expedición OrbiX. Vuestra misión es cruzar la Ruta de Kepler hasta el portal Kepler-X.`,
+        },
+        {
+          speaker: 'astronaut',
+          text: myChar.id === 'cat'
+            ? '¡Miau! ¡Conseguiríamos un montón de premios y chetos en cada estrella!'
+            : '¡Estamos listos, Comandante! ¡Vamos a por la Estrella 1!',
+        },
+      ],
+      ctaLabel: '¡Al mapa!',
+    });
+  }, [myTeam]);
+
+  // 2) INCOMING SABOTAGE ALERT (Scared Commander BEFORE effect activates!)
+  const activeEffectKey = myTeam?.active_effect
+    ? `${myTeam.active_effect.type}-${myTeam.active_effect.startedAt}`
+    : null;
+
   useEffect(() => {
     const eff = myTeam?.active_effect;
-    if (!eff) {
-      lastEffectKeyRef.current = null;
+    if (!eff || !activeEffectKey) {
+      seenEffectKeyRef.current = null;
       return;
     }
-    const key = `${eff.type}-${eff.startedAt}`;
-    if (lastEffectKeyRef.current !== key) {
-      lastEffectKeyRef.current = key;
-      if (eff.type === 'gravity') {
-        astroSound.playGravityFlip();
-        showToast(`🔄 ¡${eff.byTeamName} activó Gravedad Invertida!`);
-      } else if (eff.type === 'asteroids') {
-        astroSound.playLaser();
-        showToast(`☄️ ¡${eff.byTeamName} lanzó una Lluvia de Asteroides!`);
-      }
+    if (seenEffectKeyRef.current !== activeEffectKey) {
+      seenEffectKeyRef.current = activeEffectKey;
+      setDialogue({
+        kind: 'sabotage_alert',
+        id: `alert-${activeEffectKey}`,
+        powerup: eff.type,
+        attackerName: eff.byTeamName,
+      });
     }
-  }, [myTeam?.active_effect, showToast]);
+  }, [myTeam?.active_effect, activeEffectKey]);
 
   // Auto-expire gravity effect after timer ends
   useEffect(() => {
@@ -149,8 +175,9 @@ export function PlayPage() {
     [teams, myTeamId]
   );
 
+  // 3) SOLVING A STAR → CELEBRATION & BOOST / SABOTAGE LAYTON DIALOGUE!
   const handleSubmitAnswer = async (answer: string, elapsedMs: number): Promise<boolean> => {
-    if (!activeChallenge || !activeStar || !myTeamId) return false;
+    if (!activeChallenge || !activeStar || !myTeamId || !myTeam) return false;
     const ok = validateChallengeAnswer(activeChallenge, answer);
     if (!ok) {
       astroSound.playError();
@@ -166,19 +193,56 @@ export function PlayPage() {
       activeChallenge.points
     );
     astroSound.playSuccess();
+    setActiveStar(null);
 
     if (res.team.current_node >= TOTAL_STARS) {
       astroSound.playVictory();
-      showToast('🏆 ¡ENHORABUENA! Habéis completado las 10 estrellas.');
-    } else if (res.earnedPowerup) {
-      showToast(
-        `${res.bonusReason} Ganasteis ${POWERUP_META[res.earnedPowerup].emoji} ${POWERUP_META[res.earnedPowerup].name}.`
-      );
-    } else {
-      showToast(`⭐ ¡Estrella ${activeStar} conquistada!`);
+      setDialogue({
+        kind: 'standard',
+        id: `win-${Date.now()}`,
+        lines: [
+          {
+            speaker: 'commander',
+            text: `¡INCREÍBLE, ${myTeam.name}! ¡Habéis completado las 10 estrellas de la Ruta de Kepler con ${res.team.score} puntos!`,
+          },
+        ],
+        ctaLabel: '¡Ver podio!',
+      });
+      return true;
     }
 
-    setTimeout(() => setActiveStar(null), 500);
+    if (res.earnedPowerup) {
+      const pMeta = POWERUP_META[res.earnedPowerup];
+      if (pMeta.offensive) {
+        setDialogue({
+          kind: 'reward_sabotage',
+          id: `rew-sab-${Date.now()}`,
+          powerup: res.earnedPowerup,
+          bonusReason: res.bonusReason || '¡Excelente trabajo!',
+          rivals,
+        });
+      } else {
+        setDialogue({
+          kind: 'reward_boost',
+          id: `rew-bst-${Date.now()}`,
+          powerup: res.earnedPowerup,
+          bonusReason: res.bonusReason || '¡Excelente trabajo!',
+        });
+      }
+      return true;
+    }
+
+    setDialogue({
+      kind: 'standard',
+      id: `next-${Date.now()}`,
+      lines: [
+        {
+          speaker: 'commander',
+          text: `¡Brutal, ${myTeam.name}! Ahora ponemos rumbo a la Estrella ${res.team.current_node + 1}. ¡A por ella!`,
+        },
+      ],
+      ctaLabel: '¡Seguir viaje!',
+    });
     return true;
   };
 
@@ -196,148 +260,119 @@ export function PlayPage() {
     if (myTeamId) clearTeamEffect(roomCode, myTeamId);
   }, [roomCode, myTeamId]);
 
+  const handleCloseDialogue = useCallback(() => {
+    if (dialogue?.kind === 'sabotage_alert' && activeEffectKey) {
+      setAlertAckedKey(activeEffectKey);
+    }
+    setDialogue(null);
+  }, [dialogue?.kind, activeEffectKey]);
+
   if (loading || !room || !myTeam) {
     return (
-      <div className="relative z-10 flex min-h-[100dvh] items-center justify-center">
-        <div className="glass-panel rounded-2xl px-6 py-4 font-orbitron text-sm text-cyan-200">
-          Sincronizando telemetría de la sala {roomCode}…
+      <div className="relative z-10 flex min-h-[100dvh] items-center justify-center px-4">
+        <div className="card-cream rounded-3xl px-6 py-4 font-game text-base font-bold text-[#1F1B2E]">
+          Conectando con la Ruta de Kepler ({roomCode})…
         </div>
       </div>
     );
   }
 
+  const myChar = resolveCharacter(myTeam.rocket_skin);
   const nextStar = Math.min(TOTAL_STARS, myTeam.current_node + 1);
   const finished = myTeam.current_node >= TOTAL_STARS;
+  const sabotageEffectReady = Boolean(
+    myTeam.active_effect && activeEffectKey && alertAckedKey === activeEffectKey
+  );
 
   return (
-    <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-6xl flex-col gap-4 px-3 py-4 sm:px-5">
+    <div className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden">
       <SabotageToast message={toastMsg} />
 
+      {/* Full-Viewport Constellation Map (100% of screen, no boxed frame!) */}
+      <div className="flex h-full w-full items-center justify-center pb-20 pt-20">
+        <StarMap
+          teams={teams}
+          myTeamId={myTeam.id}
+          disabled={room.status === 'paused' || finished || Boolean(dialogue)}
+          onSelectStar={(n) => setActiveStar(n)}
+        />
+      </div>
+
+      {/* Minimal Floating HUD */}
       <TeamHud
         room={room}
         myTeam={myTeam}
         rivals={rivals}
         muted={muted}
         onToggleMute={() => setMuted(astroSound.toggleMute())}
+        onExit={() => {
+          clearMyTeamId(roomCode);
+          navigate('/');
+        }}
         onUsePowerup={handleUsePowerup}
+        onExploreStar={() => setActiveStar(nextStar)}
       />
 
-      {/* Interactive Star Map */}
-      <StarMap
-        teams={teams}
-        myTeamId={myTeam.id}
-        disabled={room.status === 'paused' || finished}
-        onSelectStar={(n) => setActiveStar(n)}
-      />
-
-      {/* Quick Action Bar + Live Event Ticker */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_360px]">
-        {/* CTA / Victory Card */}
-        {!finished ? (
-          <div className="glass-panel flex flex-col justify-between gap-3 rounded-2xl p-4 sm:flex-row sm:items-center">
-            <div>
-              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                Siguiente objetivo
-              </div>
-              <div className="font-orbitron text-lg font-bold text-white">
-                Estrella {nextStar} de {TOTAL_STARS}
-              </div>
-              <p className="text-xs text-slate-300">
-                Toca la estrella brillante en el mapa o pulsa el botón. ¡Si resuelves en &lt;30 s ganas un power-up!
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={room.status === 'paused'}
-                onClick={() => {
-                  astroSound.playClick();
-                  setActiveStar(nextStar);
-                }}
-                className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-400 px-5 font-orbitron text-xs font-extrabold uppercase tracking-wider text-slate-950 shadow-[0_0_24px_-6px_rgba(251,191,36,0.7)] active:scale-95 disabled:opacity-45"
-              >
-                <Rocket className="h-4 w-4" />
-                Abrir Reto E{nextStar}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  clearMyTeamId(roomCode);
-                  navigate('/');
-                }}
-                aria-label="Salir al lobby"
-                className="flex min-h-[48px] w-12 items-center justify-center rounded-2xl border border-slate-700 bg-slate-900/80 text-slate-300 active:scale-95"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        ) : (
+      {/* Victory Podium Card (Star 10 reached) */}
+      <AnimatePresence>
+        {finished && !dialogue && (
           <motion.div
-            initial={{ scale: 0.96, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="glass-panel neon-border-amber rounded-2xl p-5"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="fixed inset-0 z-40 flex items-center justify-center bg-[#0B0D1D]/72 p-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <Trophy className="h-10 w-10 text-amber-300" />
-                <div>
-                  <h2 className="font-orbitron text-xl font-extrabold text-amber-200">
-                    ¡MISIÓN COMPLETADA!
-                  </h2>
-                  <p className="text-xs text-slate-200">
-                    Puntuación final: <strong className="font-mono text-emerald-300">{myTeam.score} pts</strong> · Podio en vivo:
-                  </p>
-                </div>
+            <div className="card-cream w-full max-w-md rounded-3xl p-6 text-center">
+              <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border-[3px] border-[#1F1B2E] bg-[#FFD166]">
+                <Trophy className="h-9 w-9 text-[#1F1B2E]" />
               </div>
+              <h2 className="font-game text-2xl font-bold text-[#1F1B2E]">
+                ¡Misión Kepler Completada!
+              </h2>
+              <p className="mt-1 text-sm font-bold text-[#5C5368]">
+                {myTeam.name} · <strong className="text-[#17786F]">{myTeam.score} pts</strong>
+              </p>
+
+              <div className="mt-4 space-y-2 text-left">
+                {teams.slice(0, 5).map((t, idx) => {
+                  const tc = resolveCharacter(t.rocket_skin);
+                  return (
+                    <div
+                      key={t.id}
+                      className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#1F1B2E] bg-[#FFFDF8] px-3 py-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-game text-base">
+                          {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                        </span>
+                        <img
+                          src={tc.img}
+                          alt={tc.title}
+                          className="h-8 w-8 rounded-full border border-[#1F1B2E] bg-[#EFE2C8] object-contain"
+                        />
+                        <span className="font-game text-sm font-bold text-[#1F1B2E]">{t.name}</span>
+                      </div>
+                      <span className="font-mono text-xs font-bold text-[#17786F]">
+                        {t.score} pts
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
                   clearMyTeamId(roomCode);
                   navigate('/');
                 }}
-                className="min-h-[44px] rounded-xl border border-slate-600 bg-slate-900 px-4 text-xs font-bold text-slate-100 active:scale-95"
+                className="btn-juicy btn-gold mt-5 h-12 w-full rounded-2xl text-sm font-bold"
               >
                 Volver al Lobby
               </button>
             </div>
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {teams.slice(0, 3).map((t, idx) => (
-                <div
-                  key={t.id}
-                  className="flex items-center gap-2 rounded-xl border border-slate-700/70 bg-slate-950/70 px-3 py-2"
-                >
-                  <span className="text-lg">{idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'}</span>
-                  <RocketAvatar skin={t.rocket_skin} trail={t.trail_color} size={28} withTrail={false} />
-                  <div className="min-w-0">
-                    <div className="truncate font-heading text-xs font-bold text-white">{t.name}</div>
-                    <div className="font-mono text-[10px] text-amber-200">{t.score} pts · E{t.current_node}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
           </motion.div>
         )}
-
-        {/* Mini Live Events Feed */}
-        <div className="glass-panel rounded-2xl p-3.5">
-          <div className="mb-2 flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-            <Activity className="h-3.5 w-3.5" />
-            Radar en vivo
-          </div>
-          <div className="max-h-[120px] space-y-1.5 overflow-y-auto pr-1 font-mono text-[11px]">
-            {events.length === 0 ? (
-              <p className="text-slate-500">Sin eventos recientes.</p>
-            ) : (
-              events.slice(0, 8).map((ev) => (
-                <div key={ev.id} className="rounded-lg bg-slate-950/60 px-2.5 py-1.5 text-slate-200">
-                  {String(ev.payload?.message ?? ev.type)}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
+      </AnimatePresence>
 
       {/* Active Challenge Modal */}
       <AnimatePresence>
@@ -345,7 +380,8 @@ export function PlayPage() {
           <ChallengeModal
             starNumber={activeStar}
             challenge={activeChallenge}
-            activeEffect={myTeam.active_effect}
+            characterId={myChar.id}
+            activeEffect={sabotageEffectReady ? myTeam.active_effect : null}
             paused={room.status === 'paused'}
             onSubmitAnswer={handleSubmitAnswer}
             onClose={() => setActiveStar(null)}
@@ -353,19 +389,39 @@ export function PlayPage() {
         )}
       </AnimatePresence>
 
-      {/* Sabotage & Global Pause Overlays */}
+      {/* Professor Layton Dialogue System */}
+      <AnimatePresence>
+        {dialogue && (
+          <DialogueOverlay
+            scene={dialogue}
+            teamName={myTeam.name}
+            characterId={myChar.id}
+            onClose={handleCloseDialogue}
+            onActivateBoost={(p) => {
+              setDialogue(null);
+              handleUsePowerup(p, null);
+            }}
+            onSendSabotage={(p, targetId) => {
+              setDialogue(null);
+              handleUsePowerup(p, targetId);
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Global Pause & Sabotage Overlays (after Commander alert) */}
       <AnimatePresence>
         {room.status === 'paused' && <GlobalPauseOverlay />}
       </AnimatePresence>
 
       <AnimatePresence>
-        {room.status !== 'paused' && myTeam.active_effect?.type === 'freeze' && (
+        {room.status !== 'paused' && sabotageEffectReady && myTeam.active_effect?.type === 'freeze' && (
           <FreezeOverlay effect={myTeam.active_effect} onExpired={handleClearEffect} />
         )}
       </AnimatePresence>
 
       <AnimatePresence>
-        {room.status !== 'paused' && myTeam.active_effect?.type === 'asteroids' && (
+        {room.status !== 'paused' && sabotageEffectReady && myTeam.active_effect?.type === 'asteroids' && (
           <AsteroidOverlay effect={myTeam.active_effect} onCleared={handleClearEffect} />
         )}
       </AnimatePresence>

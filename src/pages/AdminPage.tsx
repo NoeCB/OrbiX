@@ -4,6 +4,8 @@ import {
   Activity,
   ArrowLeft,
   Bot,
+  Check,
+  Copy,
   Gift,
   Lock,
   Minus,
@@ -18,10 +20,12 @@ import {
   ALL_POWERUPS,
   GameEvent,
   LEVEL_LABELS,
+  OFFICIAL_ASSETS,
   POWERUP_META,
   Room,
   RoomLevel,
   Team,
+  resolveCharacter,
 } from '../types/astro';
 import { ADMIN_PIN, IS_SUPABASE_CONFIGURED } from '../services/supabaseClient';
 import {
@@ -39,14 +43,14 @@ import {
 } from '../services/gameBackend';
 import { astroSound } from '../utils/sound';
 import { StarMap } from '../components/StarMap';
-import { RocketAvatar } from '../components/RocketAvatar';
 
 const ROOM_LEVELS: RoomLevel[] = ['1', '2', '3', '4', 'mix'];
+type EventFilter = 'all' | 'sabotage' | 'progress';
 
 export function AdminPage() {
   const navigate = useNavigate();
   const [unlocked, setUnlocked] = useState(
-    () => typeof window !== 'undefined' && window.sessionStorage.getItem('astro_admin_ok') === '1'
+    () => typeof window !== 'undefined' && window.sessionStorage.getItem('orbix_admin_ok') === '1'
   );
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
@@ -57,7 +61,9 @@ export function AdminPage() {
   const [room, setRoom] = useState<Room | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [events, setEvents] = useState<GameEvent[]>([]);
+  const [eventFilter, setEventFilter] = useState<EventFilter>('all');
   const [giftOpenFor, setGiftOpenFor] = useState<string | null>(null);
+  const [copiedLogs, setCopiedLogs] = useState(false);
 
   const refresh = useCallback(async (code: string) => {
     const [r, t, ev, all] = await Promise.all([
@@ -72,6 +78,7 @@ export function AdminPage() {
     setKnownRooms(all);
   }, []);
 
+  // Zero-refresh Realtime subscription
   useEffect(() => {
     if (!unlocked) return;
     refresh(activeCode);
@@ -85,7 +92,7 @@ export function AdminPage() {
       astroSound.playSuccess();
       setUnlocked(true);
       setPinError(false);
-      window.sessionStorage.setItem('astro_admin_ok', '1');
+      window.sessionStorage.setItem('orbix_admin_ok', '1');
     } else {
       astroSound.playError();
       setPinError(true);
@@ -97,14 +104,19 @@ export function AdminPage() {
       <div className="relative z-10 flex min-h-[100dvh] items-center justify-center px-4">
         <form
           onSubmit={handlePinSubmit}
-          className="glass-panel neon-border-violet w-full max-w-sm rounded-3xl p-6 text-center"
+          className="card-cream w-full max-w-sm rounded-[28px] p-6 text-center"
         >
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-violet-400/40 bg-violet-500/15">
-            <Lock className="h-7 w-7 text-violet-300" />
+          <img
+            src={OFFICIAL_ASSETS.commander}
+            alt="Comandante Kepler"
+            className="char-sticker mx-auto -mt-20 mb-2 h-28 w-28 object-contain"
+          />
+          <div className="mx-auto mb-2 inline-flex items-center gap-1.5 rounded-full border-2 border-[#1F1B2E] bg-[#7B61FF] px-3 py-0.5 font-game text-[11px] font-bold text-white">
+            <Lock className="h-3 w-3" /> Acceso Docente
           </div>
-          <h1 className="font-orbitron text-xl font-bold text-white">Panel Administradora</h1>
-          <p className="mt-1 text-xs text-slate-300">
-            Introduce el PIN docente (por defecto <code className="text-amber-300">2026</code>).
+          <h1 className="font-game text-2xl font-bold text-[#1F1B2E]">Estación de Control</h1>
+          <p className="mt-1 text-xs font-bold text-[#5C5368]">
+            Introduce la contraseña de profesora para continuar.
           </p>
           <input
             type="password"
@@ -114,24 +126,26 @@ export function AdminPage() {
               setPinInput(e.target.value);
               setPinError(false);
             }}
-            placeholder="PIN"
+            placeholder="••••"
             autoFocus
-            className="mt-4 h-12 w-full rounded-2xl border border-violet-400/40 bg-slate-950/85 px-4 text-center font-orbitron text-lg font-bold tracking-[0.35em] text-white focus:border-violet-300 focus:outline-none"
+            className="input-illustrated mt-4 h-12 w-full rounded-2xl px-4 text-center font-game text-xl font-bold tracking-[0.35em]"
           />
           {pinError && (
-            <p className="mt-2 text-xs font-semibold text-rose-300">PIN incorrecto.</p>
+            <p className="mt-2 font-game text-xs font-bold text-[#C94242]">
+              Contraseña incorrecta.
+            </p>
           )}
           <div className="mt-4 flex gap-2">
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="h-11 flex-1 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-slate-200"
+              className="btn-juicy btn-cream h-11 flex-1 rounded-xl text-xs font-bold"
             >
               Volver
             </button>
             <button
               type="submit"
-              className="h-11 flex-1 rounded-xl bg-gradient-to-r from-violet-500 to-cyan-400 font-orbitron text-xs font-bold text-slate-950"
+              className="btn-juicy btn-turquoise h-11 flex-1 rounded-xl text-xs font-bold"
             >
               Entrar
             </button>
@@ -150,21 +164,50 @@ export function AdminPage() {
     setActiveCode(code);
   };
 
+  const filteredEvents = events.filter((ev) => {
+    if (eventFilter === 'all') return true;
+    if (eventFilter === 'sabotage') {
+      return ev.type === 'sabotage_fired' || ev.type === 'sabotage_blocked';
+    }
+    return (
+      ev.type === 'star_solved' ||
+      ev.type === 'team_finished' ||
+      ev.type === 'powerup_hyperspace' ||
+      ev.type === 'powerup_shield'
+    );
+  });
+
+  const handleCopyLogs = async () => {
+    const text = filteredEvents
+      .map(
+        (ev) =>
+          `[${new Date(ev.created_at).toLocaleTimeString('es-ES')}] (${ev.type}) ${String(ev.payload?.message ?? '')}`
+      )
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(text || 'Sin eventos registrados.');
+      setCopiedLogs(true);
+      setTimeout(() => setCopiedLogs(false), 2000);
+    } catch {
+      /* ignore */
+    }
+  };
+
   return (
     <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-7xl flex-col gap-4 px-3 py-4 sm:px-5">
-      {/* Header */}
-      <header className="glass-panel neon-border-violet flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+      {/* Header — Retro-Illustrated Control Deck */}
+      <header className="card-slate flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-violet-400/40 bg-violet-500/15">
-            <ShieldCheck className="h-6 w-6 text-violet-300" />
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-[#1F1B2E] bg-[#7B61FF]">
+            <ShieldCheck className="h-6 w-6 text-white" />
           </div>
           <div>
-            <h1 className="font-orbitron text-lg font-extrabold text-white sm:text-xl">
-              Centro de Control Docente · ASTRO-ESO
+            <h1 className="font-game text-xl font-bold text-[#FFF8EB]">
+              Estación de Control · OrbiX
             </h1>
-            <p className="font-mono text-[11px] text-slate-300">
-              {IS_SUPABASE_CONFIGURED ? '🟢 Supabase Realtime' : '🟡 Modo Demo Local (BroadcastChannel)'} · Sala activa:{' '}
-              <strong className="text-cyan-300">{activeCode}</strong>
+            <p className="font-mono text-[11px] font-bold text-[#A5B4FC]">
+              {IS_SUPABASE_CONFIGURED ? '● LIVE Supabase Realtime' : '● LIVE Modo Demo Local'} · Sala:{' '}
+              <span className="text-[#FFD166]">{activeCode}</span>
             </p>
           </div>
         </div>
@@ -172,32 +215,31 @@ export function AdminPage() {
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="flex min-h-[42px] items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/80 px-3.5 text-xs font-bold text-slate-200 active:scale-95"
+          className="btn-juicy btn-cream flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-xs font-bold"
         >
           <ArrowLeft className="h-4 w-4" />
-          Lobby
+          Ir al Lobby
         </button>
       </header>
 
       {/* Room Controls */}
-      <section className="glass-panel grid grid-cols-1 gap-4 rounded-2xl p-4 lg:grid-cols-[1.1fr_1fr_auto]">
-        {/* Create / Switch Room */}
+      <section className="card-slate grid grid-cols-1 gap-4 rounded-2xl p-4 lg:grid-cols-[1.05fr_1fr_auto]">
         <form onSubmit={handleOpenRoom} className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[160px] flex-1">
-            <label htmlFor="admin-room" className="mb-1 block font-mono text-[10px] font-bold uppercase text-slate-400">
-              Crear o abrir sala
+          <div className="min-w-[150px] flex-1">
+            <label htmlFor="admin-room" className="mb-1 block font-mono text-[10px] font-bold uppercase text-[#A5B4FC]">
+              Crear / abrir sala
             </label>
             <input
               id="admin-room"
               type="text"
               value={roomCodeInput}
               onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-              className="h-11 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 font-orbitron text-sm font-bold uppercase text-white focus:border-cyan-400 focus:outline-none"
+              className="input-deck h-11 w-full rounded-xl px-3 font-game text-sm font-bold uppercase"
             />
           </div>
           <button
             type="submit"
-            className="h-11 rounded-xl bg-cyan-500 px-4 font-orbitron text-xs font-bold text-slate-950 active:scale-95"
+            className="btn-juicy btn-turquoise h-11 rounded-xl px-4 text-xs font-bold"
           >
             Abrir
           </button>
@@ -211,10 +253,10 @@ export function AdminPage() {
                     setRoomCodeInput(kr.code);
                     setActiveCode(kr.code);
                   }}
-                  className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                  className={`rounded-lg border-2 px-2 py-0.5 font-mono text-[10px] font-bold ${
                     kr.code === activeCode
-                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-400'
+                      ? 'border-[#FFD166] bg-[#FFD166] text-[#1F1B2E]'
+                      : 'border-[#3C4682] bg-[#13162E] text-[#A5B4FC]'
                   }`}
                 >
                   {kr.code}
@@ -226,7 +268,7 @@ export function AdminPage() {
 
         {/* Active Level Selector */}
         <div>
-          <span className="mb-1 block font-mono text-[10px] font-bold uppercase text-slate-400">
+          <span className="mb-1 block font-mono text-[10px] font-bold uppercase text-[#A5B4FC]">
             Nivel activo de la sala
           </span>
           <div className="flex flex-wrap gap-1.5">
@@ -238,10 +280,8 @@ export function AdminPage() {
                   astroSound.playClick();
                   updateRoom(activeCode, { active_level: lvl });
                 }}
-                className={`min-h-[42px] rounded-xl border px-3 text-xs font-bold active:scale-95 ${
-                  room?.active_level === lvl
-                    ? 'border-violet-400 bg-violet-500/25 text-white'
-                    : 'border-slate-700 bg-slate-900/70 text-slate-300'
+                className={`btn-juicy min-h-[42px] rounded-xl px-3 text-xs font-bold ${
+                  room?.active_level === lvl ? 'btn-violet' : 'btn-slate'
                 }`}
               >
                 {LEVEL_LABELS[lvl]}
@@ -250,7 +290,7 @@ export function AdminPage() {
           </div>
         </div>
 
-        {/* Global Pause / Reset / Demo Bot */}
+        {/* Pause / +Bot / Reset */}
         <div className="flex flex-wrap items-end gap-2">
           <button
             type="button"
@@ -260,10 +300,8 @@ export function AdminPage() {
                 status: room?.status === 'paused' ? 'active' : 'paused',
               });
             }}
-            className={`flex h-11 items-center gap-2 rounded-xl border px-4 text-xs font-bold active:scale-95 ${
-              room?.status === 'paused'
-                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
-                : 'border-amber-400/50 bg-amber-500/20 text-amber-100'
+            className={`btn-juicy flex h-11 items-center gap-1.5 rounded-xl px-4 text-xs font-bold ${
+              room?.status === 'paused' ? 'btn-turquoise' : 'btn-gold'
             }`}
           >
             {room?.status === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
@@ -276,8 +314,7 @@ export function AdminPage() {
               astroSound.playClick();
               spawnDemoBotTeam(activeCode);
             }}
-            title="Añadir equipo de prueba para verificar el radar"
-            className="flex h-11 items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 text-xs font-bold text-cyan-200 active:scale-95"
+            className="btn-juicy btn-violet flex h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-bold"
           >
             <Bot className="h-4 w-4" />
             + Bot
@@ -291,7 +328,7 @@ export function AdminPage() {
                 resetRoom(activeCode);
               }
             }}
-            className="flex h-11 items-center gap-1.5 rounded-xl border border-rose-400/45 bg-rose-500/15 px-3 text-xs font-bold text-rose-200 active:scale-95"
+            className="btn-juicy btn-coral flex h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-bold"
           >
             <RotateCcw className="h-4 w-4" />
             Reiniciar
@@ -299,87 +336,89 @@ export function AdminPage() {
         </div>
       </section>
 
-      {/* Main Content: Live Radar + Console Events */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_360px]">
+      {/* Main Content: Mini-map + Table + Realtime Console */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_390px]">
         <div className="space-y-4">
-          {/* Mini-map Radar */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between px-1">
-              <span className="font-mono text-xs font-bold uppercase tracking-wider text-cyan-300">
+          <div className="card-slate rounded-2xl p-3">
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="font-game text-sm font-bold text-[#FFD166]">
                 Mini-mapa en directo ({teams.length} equipos)
               </span>
               <button
                 type="button"
                 onClick={() => refresh(activeCode)}
-                className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400 hover:text-cyan-300"
+                className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#A5B4FC]"
               >
-                <RefreshCw className="h-3 w-3" /> Actualizar
+                <RefreshCw className="h-3 w-3" /> Sincronizar
               </button>
             </div>
             <StarMap teams={teams} compact />
           </div>
 
-          {/* Teams Live Radar Table */}
-          <div className="glass-panel overflow-hidden rounded-2xl">
+          <div className="card-slate overflow-hidden rounded-2xl">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[660px] text-left text-xs">
-                <thead className="border-b border-slate-700/70 bg-slate-950/75 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                <thead className="border-b-2 border-[#2E3668] bg-[#13162E] font-mono text-[10px] uppercase tracking-wider text-[#A5B4FC]">
                   <tr>
-                    <th className="px-4 py-3">Equipo / Skin</th>
+                    <th className="px-4 py-3">Equipo / Astronauta</th>
                     <th className="px-3 py-3 text-center">Estrella</th>
                     <th className="px-3 py-3 text-center">Puntos</th>
                     <th className="px-3 py-3 text-center">T. medio</th>
                     <th className="px-3 py-3 text-center">Fallos</th>
-                    <th className="px-3 py-3">Power-ups</th>
+                    <th className="px-3 py-3">Chetos</th>
                     <th className="px-4 py-3 text-right">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-[#2E3668]">
                   {teams.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                        Ningún equipo conectado todavía en <strong>{activeCode}</strong>. Abre otra pestaña en <code>/</code> o pulsa <strong>+ Bot</strong>.
+                      <td colSpan={7} className="px-4 py-10 text-center font-bold text-[#A5B4FC]">
+                        Aún no hay equipos en <strong>{activeCode}</strong>. Abre otra pestaña o pulsa <strong>+ Bot</strong>.
                       </td>
                     </tr>
                   ) : (
                     teams.map((t) => {
+                      const ch = resolveCharacter(t.rocket_skin);
                       const avgSec =
                         t.answered_count > 0
                           ? (t.total_answer_ms / t.answered_count / 1000).toFixed(1) + 's'
                           : '—';
-                      const totalPow = ALL_POWERUPS.reduce((acc, k) => acc + (t.powerups[k] ?? 0), 0);
                       return (
-                        <tr key={t.id} className="bg-slate-900/35">
+                        <tr key={t.id} className="bg-[#1B2040]">
                           <td className="px-4 py-2.5">
                             <div className="flex items-center gap-2.5">
-                              <RocketAvatar
-                                skin={t.rocket_skin}
-                                trail={t.trail_color}
-                                size={34}
-                                withTrail={false}
-                                shielded={t.shield_active}
+                              <img
+                                src={ch.img}
+                                alt={ch.title}
+                                className="h-10 w-10 shrink-0 rounded-xl border-2 border-[#1F1B2E] object-contain"
+                                style={{ backgroundColor: ch.badgeBg }}
                               />
                               <div>
-                                <div className="font-heading text-sm font-bold text-white">{t.name}</div>
-                                <div className="font-mono text-[10px] text-slate-400">
-                                  {t.active_effect ? `Afectado: ${t.active_effect.type}` : t.shield_active ? 'Escudo activo' : 'En órbita'}
+                                <div className="font-game text-sm font-bold text-[#FFF8EB]">{t.name}</div>
+                                <div className="font-mono text-[10px] text-[#A5B4FC]">
+                                  {ch.name} ·{' '}
+                                  {t.active_effect
+                                    ? `¡Bajo ${t.active_effect.type}!`
+                                    : t.shield_active
+                                      ? 'Escudo activo'
+                                      : 'En órbita'}
                                 </div>
                               </div>
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 text-center font-mono text-sm font-bold text-amber-300">
+                          <td className="px-3 py-2.5 text-center font-game text-sm font-bold text-[#FFD166]">
                             {t.current_node}/10
                           </td>
-                          <td className="px-3 py-2.5 text-center font-mono text-sm font-bold text-emerald-300">
+                          <td className="px-3 py-2.5 text-center font-game text-sm font-bold text-[#2EC4B6]">
                             {t.score}
                           </td>
-                          <td className="px-3 py-2.5 text-center font-mono text-slate-200">{avgSec}</td>
+                          <td className="px-3 py-2.5 text-center font-mono text-[#FFF8EB]">{avgSec}</td>
                           <td className="px-3 py-2.5 text-center">
                             <span
-                              className={`inline-block rounded-md px-2 py-0.5 font-mono font-bold ${
+                              className={`inline-block rounded-lg border-2 border-[#1F1B2E] px-2 py-0.5 font-mono font-bold ${
                                 t.errors_count >= 3
-                                  ? 'bg-rose-500/25 text-rose-200'
-                                  : 'bg-slate-800 text-slate-300'
+                                  ? 'bg-[#FF6B6B] text-white'
+                                  : 'bg-[#13162E] text-[#FFF8EB]'
                               }`}
                             >
                               {t.errors_count}
@@ -390,23 +429,22 @@ export function AdminPage() {
                               {ALL_POWERUPS.filter((p) => (t.powerups[p] ?? 0) > 0).map((p) => (
                                 <span
                                   key={p}
-                                  className="rounded border border-slate-700 bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10px]"
+                                  className="rounded-md border border-[#3C4682] bg-[#13162E] px-1.5 py-0.5 font-mono text-[10px]"
                                   title={POWERUP_META[p].name}
                                 >
                                   {POWERUP_META[p].emoji}{t.powerups[p]}
                                 </span>
                               ))}
-                              {totalPow === 0 && <span className="text-slate-500">—</span>}
                             </div>
                             {giftOpenFor === t.id && (
-                              <div className="mt-2 flex flex-wrap gap-1 rounded-lg border border-slate-700 bg-slate-950/90 p-1.5">
+                              <div className="mt-2 flex flex-wrap gap-1 rounded-xl border-2 border-[#3C4682] bg-[#13162E] p-1.5">
                                 {ALL_POWERUPS.map((p) => (
-                                  <div key={p} className="flex items-center gap-0.5 rounded bg-slate-900 px-1 py-0.5">
+                                  <div key={p} className="flex items-center gap-0.5 rounded bg-[#242B54] px-1 py-0.5">
                                     <button
                                       type="button"
                                       onClick={() => adminAdjustPowerup(activeCode, t.id, p, 'add')}
                                       title={`Regalar ${POWERUP_META[p].name}`}
-                                      className="px-1 text-[11px] hover:scale-110"
+                                      className="px-1 text-[11px]"
                                     >
                                       +{POWERUP_META[p].emoji}
                                     </button>
@@ -414,7 +452,7 @@ export function AdminPage() {
                                       type="button"
                                       onClick={() => adminAdjustPowerup(activeCode, t.id, p, 'remove')}
                                       title={`Quitar ${POWERUP_META[p].name}`}
-                                      className="px-0.5 text-rose-400"
+                                      className="px-0.5 text-[#FF6B6B]"
                                     >
                                       <Minus className="h-3 w-3" />
                                     </button>
@@ -428,8 +466,8 @@ export function AdminPage() {
                               <button
                                 type="button"
                                 onClick={() => setGiftOpenFor(giftOpenFor === t.id ? null : t.id)}
-                                title="Regalar o quitar power-ups"
-                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-400/35 bg-cyan-500/15 text-cyan-200 active:scale-95"
+                                title="Regalar o quitar chetos"
+                                className="btn-juicy btn-gold flex h-9 w-9 items-center justify-center rounded-lg"
                               >
                                 <Gift className="h-4 w-4" />
                               </button>
@@ -441,7 +479,7 @@ export function AdminPage() {
                                   }
                                 }}
                                 title="Expulsar equipo"
-                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-rose-400/35 bg-rose-500/15 text-rose-200 active:scale-95"
+                                className="btn-juicy btn-coral flex h-9 w-9 items-center justify-center rounded-lg"
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
@@ -457,31 +495,72 @@ export function AdminPage() {
           </div>
         </div>
 
-        {/* Live Console Event Feed */}
-        <aside className="glass-panel flex max-h-[540px] flex-col rounded-2xl p-4">
-          <div className="mb-3 flex items-center justify-between border-b border-slate-700/70 pb-2">
-            <span className="flex items-center gap-2 font-orbitron text-xs font-bold uppercase tracking-wider text-emerald-300">
+        {/* Realtime Activity & Sabotage Logs Console */}
+        <aside className="card-slate flex max-h-[580px] flex-col rounded-2xl p-4">
+          <div className="mb-3 flex items-center justify-between gap-2 border-b-2 border-[#2E3668] pb-2.5">
+            <span className="flex items-center gap-2 font-game text-sm font-bold text-[#2EC4B6]">
               <Activity className="h-4 w-4" />
-              Consola de Eventos
+              Logs en Tiempo Real
             </span>
-            <span className="font-mono text-[10px] text-slate-400">{events.length} logs</span>
+            <button
+              type="button"
+              onClick={handleCopyLogs}
+              className="btn-juicy btn-slate flex h-8 items-center gap-1 rounded-lg px-2.5 text-[10px] font-bold"
+            >
+              {copiedLogs ? <Check className="h-3 w-3 text-[#2EC4B6]" /> : <Copy className="h-3 w-3" />}
+              {copiedLogs ? 'Copiado' : 'Copiar'}
+            </button>
+          </div>
+
+          {/* Filter tabs */}
+          <div className="mb-3 grid grid-cols-3 gap-1.5">
+            {[
+              { id: 'all', label: 'Todos' },
+              { id: 'sabotage', label: 'Sabotajes' },
+              { id: 'progress', label: 'Logros' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setEventFilter(tab.id as EventFilter)}
+                className={`rounded-lg border-2 py-1 font-game text-[11px] font-bold ${
+                  eventFilter === tab.id
+                    ? 'border-[#1F1B2E] bg-[#FFD166] text-[#1F1B2E]'
+                    : 'border-[#2E3668] bg-[#13162E] text-[#A5B4FC]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <div className="flex-1 space-y-2 overflow-y-auto pr-1 font-mono text-[11px]">
-            {events.length === 0 ? (
-              <p className="text-slate-500">Esperando actividad en la sala…</p>
+            {filteredEvents.length === 0 ? (
+              <p className="text-center font-bold text-[#6E7AB5]">Sin registros en esta vista.</p>
             ) : (
-              events.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="rounded-xl border border-slate-800 bg-slate-950/75 px-3 py-2 text-slate-200"
-                >
-                  <div className="mb-0.5 text-[9px] text-slate-500">
-                    {new Date(ev.created_at).toLocaleTimeString('es-ES')} · {ev.type}
+              filteredEvents.map((ev) => {
+                const isSab = ev.type === 'sabotage_fired' || ev.type === 'sabotage_blocked';
+                return (
+                  <div
+                    key={ev.id}
+                    className={`rounded-xl border-2 px-3 py-2 ${
+                      isSab
+                        ? 'border-[#FF6B6B] bg-[#361C34] text-[#FFE4E4]'
+                        : ev.type === 'star_solved' || ev.type === 'team_finished'
+                          ? 'border-[#2EC4B6] bg-[#13323B] text-[#E0FBF7]'
+                          : 'border-[#2E3668] bg-[#13162E] text-[#FFF8EB]'
+                    }`}
+                  >
+                    <div className="mb-0.5 flex items-center justify-between text-[9px] font-bold opacity-75">
+                      <span>{new Date(ev.created_at).toLocaleTimeString('es-ES')}</span>
+                      <span>{ev.type.toUpperCase()}</span>
+                    </div>
+                    <div className="font-sans text-xs font-bold leading-snug">
+                      {String(ev.payload?.message ?? JSON.stringify(ev.payload))}
+                    </div>
                   </div>
-                  <div>{String(ev.payload?.message ?? JSON.stringify(ev.payload))}</div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </aside>

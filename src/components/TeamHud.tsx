@@ -1,14 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  Crosshair,
-  Shield,
-  Volume2,
-  VolumeX,
-  Wifi,
-  WifiOff,
-  X,
-} from 'lucide-react';
+import { Crosshair, LogOut, Shield, Volume2, VolumeX, X } from 'lucide-react';
 import {
   ALL_POWERUPS,
   LEVEL_LABELS,
@@ -17,10 +9,9 @@ import {
   Room,
   TOTAL_STARS,
   Team,
+  resolveCharacter,
 } from '../types/astro';
-import { IS_SUPABASE_CONFIGURED } from '../services/supabaseClient';
 import { astroSound } from '../utils/sound';
-import { RocketAvatar } from './RocketAvatar';
 
 interface TeamHudProps {
   room: Room;
@@ -28,7 +19,9 @@ interface TeamHudProps {
   rivals: Team[];
   muted: boolean;
   onToggleMute: () => void;
+  onExit: () => void;
   onUsePowerup: (type: PowerupType, targetId: string | null) => void;
+  onExploreStar: () => void;
 }
 
 export function TeamHud({
@@ -37,194 +30,206 @@ export function TeamHud({
   rivals,
   muted,
   onToggleMute,
+  onExit,
   onUsePowerup,
+  onExploreStar,
 }: TeamHudProps) {
   const [targetingPowerup, setTargetingPowerup] = useState<PowerupType | null>(null);
+  const myChar = resolveCharacter(myTeam.rocket_skin);
+  const nextStar = Math.min(TOTAL_STARS, myTeam.current_node + 1);
+  const finished = myTeam.current_node >= TOTAL_STARS;
 
   const handleInventoryClick = (type: PowerupType) => {
-    const count = myTeam.powerups[type] ?? 0;
-    if (count <= 0) return;
+    if ((myTeam.powerups[type] ?? 0) <= 0) return;
     const meta = POWERUP_META[type];
     astroSound.playClick();
-
     if (!meta.offensive) {
       onUsePowerup(type, null);
       return;
     }
-
-    if (rivals.length === 0) {
-      return;
-    }
+    if (rivals.length === 0) return;
     setTargetingPowerup(type);
   };
 
   return (
     <>
-      <header className="glass-panel sticky top-0 z-30 rounded-2xl p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Team identity */}
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-cyan-400/35 bg-slate-950/75">
-              <RocketAvatar
-                skin={myTeam.rocket_skin}
-                trail={myTeam.trail_color}
-                size={40}
-                withTrail={false}
-                shielded={myTeam.shield_active}
-              />
+      {/* TOP-LEFT FLOATING CHARACTER PLAQUE */}
+      <div className="fixed left-3 top-3 z-30 flex items-center gap-2.5 sm:left-4 sm:top-4">
+        <div className="card-cream flex items-center gap-2.5 rounded-2xl px-2.5 py-1.5 sm:px-3.5 sm:py-2">
+          <img
+            src={myChar.img}
+            alt={myChar.title}
+            className="h-11 w-11 shrink-0 rounded-xl border-2 border-[#1F1B2E] object-contain sm:h-12 sm:w-12"
+            style={{ backgroundColor: myChar.badgeBg }}
+          />
+          <div className="min-w-0 pr-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="truncate font-game text-sm font-bold text-[#1F1B2E] sm:text-base">
+                {myTeam.name}
+              </span>
+              <span className="rounded-md border-[1.5px] border-[#1F1B2E] bg-[#7B61FF] px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                {room.code}
+              </span>
             </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate font-orbitron text-sm font-bold text-white sm:text-base">
-                  {myTeam.name}
+            <div className="mt-0.5 flex flex-wrap items-center gap-2.5 font-game text-xs font-bold text-[#3B3552]">
+              <span>
+                ⭐ <strong className="text-[#B58112]">{myTeam.current_node}/{TOTAL_STARS}</strong>
+              </span>
+              <span>
+                🏆 <strong className="text-[#17786F]">{myTeam.score} pts</strong>
+              </span>
+              <span className="hidden text-[10px] font-bold text-[#5C5368] sm:inline">
+                {LEVEL_LABELS[room.active_level]}
+              </span>
+              {myTeam.shield_active && (
+                <span className="inline-flex items-center gap-0.5 rounded-md border border-[#1F1B2E] bg-[#FFD166] px-1.5 text-[10px] font-bold text-[#1F1B2E]">
+                  <Shield className="h-3 w-3" /> Escudo
                 </span>
-                <span className="rounded-md border border-violet-400/35 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-violet-200">
-                  {room.code}
-                </span>
-                <span className="rounded-md border border-cyan-400/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
-                  {LEVEL_LABELS[room.active_level]}
-                </span>
-              </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-3 font-mono text-xs text-slate-300">
-                <span>
-                  Estrella{' '}
-                  <strong className="text-amber-300">
-                    {myTeam.current_node}/{TOTAL_STARS}
-                  </strong>
-                </span>
-                <span>
-                  Puntos <strong className="text-emerald-300">{myTeam.score}</strong>
-                </span>
-                {myTeam.shield_active && (
-                  <span className="inline-flex items-center gap-1 text-sky-300">
-                    <Shield className="h-3.5 w-3.5" /> Escudo activo
-                  </span>
-                )}
-              </div>
+              )}
             </div>
           </div>
+        </div>
+      </div>
 
-          {/* Connection status + Mute */}
-          <div className="flex items-center gap-2">
-            <span
-              className={`hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-semibold sm:inline-flex ${
-                IS_SUPABASE_CONFIGURED
-                  ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
-                  : 'border-amber-400/35 bg-amber-500/10 text-amber-200'
-              }`}
-            >
-              {IS_SUPABASE_CONFIGURED ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-              {IS_SUPABASE_CONFIGURED ? 'Supabase Live' : 'Demo Local'}
-            </span>
+      {/* TOP-RIGHT COMPACT UTILITY BUTTONS */}
+      <div className="fixed right-3 top-3 z-30 flex items-center gap-2 sm:right-4 sm:top-4">
+        <button
+          type="button"
+          onClick={onToggleMute}
+          aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
+          className="btn-juicy btn-slate flex h-11 w-11 items-center justify-center rounded-xl"
+        >
+          {muted ? <VolumeX className="h-4 w-4 text-[#FF6B6B]" /> : <Volume2 className="h-4 w-4 text-[#FFD166]" />}
+        </button>
+        <button
+          type="button"
+          onClick={onExit}
+          aria-label="Volver al inicio"
+          className="btn-juicy btn-slate flex h-11 w-11 items-center justify-center rounded-xl"
+        >
+          <LogOut className="h-4 w-4 text-[#FFF8EB]" />
+        </button>
+      </div>
+
+      {/* BOTTOM FLOATING BAR: CHETOS INVENTORY + MAIN EXPLORE CTA */}
+      <div className="fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 sm:bottom-4">
+        <div className="card-slate flex w-full max-w-4xl flex-wrap items-center justify-between gap-2.5 rounded-3xl px-3 py-2.5 sm:px-4">
+          {/* Chetos Inventory */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ALL_POWERUPS.map((type) => {
+              const meta = POWERUP_META[type];
+              const count = myTeam.powerups[type] ?? 0;
+              const noRivals = meta.offensive && rivals.length === 0;
+              const disabled = count <= 0 || noRivals || room.status === 'paused';
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  disabled={disabled}
+                  title={noRivals ? 'Sin rivales conectados' : meta.description}
+                  onClick={() => handleInventoryClick(type)}
+                  style={{
+                    backgroundColor: meta.bgColor,
+                    color: meta.textColor,
+                    ['--btn-shadow' as string]: meta.borderDark,
+                    boxShadow: `0 4px 0 ${meta.borderDark}`,
+                  }}
+                  className="btn-juicy flex min-h-[42px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold"
+                >
+                  <span className="text-base leading-none">{meta.emoji}</span>
+                  <span className="hidden md:inline">{meta.shortName}</span>
+                  <span className="rounded-md bg-[#1F1B2E]/20 px-1.5 py-0.5 font-mono text-[11px] font-bold">
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Primary Launch Challenge CTA */}
+          {!finished && (
             <button
               type="button"
-              onClick={onToggleMute}
-              aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-900/80 text-slate-200 active:scale-95"
+              disabled={room.status === 'paused'}
+              onClick={() => {
+                astroSound.playClick();
+                onExploreStar();
+              }}
+              className="btn-juicy btn-gold flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-2xl px-5 text-sm font-bold sm:flex-none sm:text-base"
             >
-              {muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-cyan-300" />}
+              ⭐ ¡Estrella {nextStar}!
             </button>
-          </div>
+          )}
         </div>
+      </div>
 
-        {/* Power-ups / Chetos Inventory */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-700/60 pt-3">
-          <span className="mr-1 font-mono text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Chetos:
-          </span>
-          {ALL_POWERUPS.map((type) => {
-            const meta = POWERUP_META[type];
-            const count = myTeam.powerups[type] ?? 0;
-            const noRivals = meta.offensive && rivals.length === 0;
-            const disabled = count <= 0 || noRivals || room.status === 'paused';
-            return (
-              <button
-                key={type}
-                type="button"
-                disabled={disabled}
-                title={noRivals ? 'Esperando rivales en la sala' : meta.description}
-                onClick={() => handleInventoryClick(type)}
-                className={`flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-35 ${meta.colorClass}`}
-              >
-                <span>{meta.emoji}</span>
-                <span className="hidden sm:inline">{meta.shortName}</span>
-                <span className="rounded-md bg-slate-950/70 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </header>
-
-      {/* Rival Target Selector Modal */}
+      {/* Rival Target Picker (Manual use from inventory) */}
       <AnimatePresence>
         {targetingPowerup && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0C1B]/75 p-4"
           >
             <motion.div
-              initial={{ scale: 0.92, y: 12 }}
+              initial={{ scale: 0.9, y: 12 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.94, y: 8 }}
-              className="glass-panel neon-border-violet w-full max-w-sm rounded-3xl p-5"
+              className="card-cream w-full max-w-sm rounded-3xl p-5"
             >
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Crosshair className="h-5 w-5 text-amber-300" />
-                  <h3 className="font-orbitron text-sm font-bold text-white">
-                    {POWERUP_META[targetingPowerup].emoji} Elegir objetivo
+                  <Crosshair className="h-5 w-5 text-[#FF6B6B]" />
+                  <h3 className="font-game text-lg font-bold text-[#1F1B2E]">
+                    {POWERUP_META[targetingPowerup].emoji} ¿A quién se lo mandas?
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => setTargetingPowerup(null)}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300"
+                  className="btn-juicy btn-coral flex h-9 w-9 items-center justify-center rounded-xl"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <p className="mb-3 text-xs text-slate-300">
+              <p className="mb-3 text-xs font-bold text-[#5C5368]">
                 {POWERUP_META[targetingPowerup].description}
               </p>
 
               <div className="space-y-2">
-                {rivals.map((rival) => (
-                  <button
-                    key={rival.id}
-                    type="button"
-                    onClick={() => {
-                      const t = targetingPowerup;
-                      setTargetingPowerup(null);
-                      onUsePowerup(t, rival.id);
-                    }}
-                    className="flex w-full items-center justify-between gap-2 rounded-2xl border border-slate-700/80 bg-slate-900/80 px-3 py-2.5 text-left transition-colors hover:border-amber-400/60 active:scale-[0.98]"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <RocketAvatar
-                        skin={rival.rocket_skin}
-                        trail={rival.trail_color}
-                        size={34}
-                        withTrail={false}
-                        shielded={rival.shield_active}
-                      />
-                      <div>
-                        <div className="font-heading text-sm font-bold text-white">
-                          {rival.name}
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-400">
-                          Estrella {rival.current_node}/10 · {rival.score} pts
+                {rivals.map((rival) => {
+                  const rc = resolveCharacter(rival.rocket_skin);
+                  return (
+                    <button
+                      key={rival.id}
+                      type="button"
+                      onClick={() => {
+                        const t = targetingPowerup;
+                        setTargetingPowerup(null);
+                        onUsePowerup(t, rival.id);
+                      }}
+                      className="btn-juicy btn-coral flex w-full items-center justify-between gap-2 rounded-2xl px-3 py-2.5 text-left"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <img
+                          src={rc.img}
+                          alt={rc.title}
+                          className="h-10 w-10 rounded-full border-2 border-[#1F1B2E] bg-[#FFF8EB] object-contain"
+                        />
+                        <div>
+                          <div className="font-game text-sm font-bold text-white">{rival.name}</div>
+                          <div className="font-mono text-[10px] font-bold text-[#FFE4E4]">
+                            E{rival.current_node}/10 · {rival.score} pts
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <span className="rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1 font-mono text-[11px] font-bold text-rose-200">
-                      {rival.shield_active ? '🛡️ Escudo' : 'Atacar'}
-                    </span>
-                  </button>
-                ))}
+                      <span className="rounded-lg bg-[#1F1B2E]/25 px-2 py-1 font-game text-[11px] font-bold text-white">
+                        {rival.shield_active ? '🛡️ Escudo' : '¡Enviar!'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </motion.div>
           </motion.div>

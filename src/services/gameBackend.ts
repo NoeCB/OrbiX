@@ -16,14 +16,13 @@ import {
 } from '../types/astro';
 import { IS_SUPABASE_CONFIGURED, supabase } from './supabaseClient';
 
-const DEMO_STORE_KEY = 'astro_eso_demo_store_v1';
-const BROADCAST_CHANNEL = 'astro_eso_realtime_v1';
+const DEMO_STORE_KEY = 'orbix_demo_store_v2';
+const BROADCAST_CHANNEL = 'orbix_realtime_v2';
 
 interface DemoStore {
   rooms: Record<string, Room>;
   teams: Record<string, Team[]>;
   events: Record<string, GameEvent[]>;
-  /** Tracks which star numbers already awarded first-to-star bonus per room */
   firstSolvers: Record<string, Record<number, string>>;
 }
 
@@ -47,7 +46,7 @@ export function normalizeRoomCode(raw: string): string {
 }
 
 function sessionTeamKey(roomCode: string): string {
-  return `astro_eso_team_${normalizeRoomCode(roomCode)}`;
+  return `orbix_team_${normalizeRoomCode(roomCode)}`;
 }
 
 export function getMyTeamId(roomCode: string): string | null {
@@ -128,6 +127,20 @@ function writeDemoStore(store: DemoStore, notifyRoomCode: string): void {
   }
 }
 
+function broadcastPing(roomCode: string): void {
+  if (!IS_SUPABASE_CONFIGURED || !supabase) return;
+  const code = normalizeRoomCode(roomCode);
+  try {
+    supabase.channel(`orbix-live:${code}`).send({
+      type: 'broadcast',
+      event: 'sync',
+      payload: { roomCode: code, ts: Date.now() },
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
 function randomPowerup(): PowerupType {
   return ALL_POWERUPS[Math.floor(Math.random() * ALL_POWERUPS.length)];
 }
@@ -187,19 +200,6 @@ export async function ensureRoom(rawCode: string, activeLevel: RoomLevel = 'mix'
   return store.rooms[code];
 }
 
-export async function getRoom(rawCode: string): Promise<Room | null> {
-  const code = normalizeRoomCode(rawCode);
-  if (!code) return null;
-
-  if (IS_SUPABASE_CONFIGURED && supabase) {
-    const { data } = await supabase.from('rooms').select('*').eq('code', code).maybeSingle();
-    return (data as Room) ?? null;
-  }
-
-  const store = readDemoStore();
-  return store.rooms[code] ?? null;
-}
-
 export async function listRooms(): Promise<Room[]> {
   if (IS_SUPABASE_CONFIGURED && supabase) {
     const { data } = await supabase.from('rooms').select('*').order('created_at', { ascending: false });
@@ -225,14 +225,15 @@ export async function updateRoom(
       .single();
     if (error) throw error;
     if (patch.status === 'paused') {
-      await logEvent(code, 'room_paused', { message: 'La profesora ha PAUSADO la misión.' });
+      await logEvent(code, 'room_paused', { message: 'La profesora ha PAUSADO la expedición.' });
     } else if (patch.status === 'active' && room.status === 'paused') {
-      await logEvent(code, 'room_resumed', { message: 'Misión REANUDADA. ¡Seguid adelante!' });
+      await logEvent(code, 'room_resumed', { message: 'Expedición REANUDADA. ¡Adelante!' });
     } else if (patch.active_level) {
       await logEvent(code, 'level_changed', {
-        message: `Nivel de sala cambiado a ${patch.active_level === 'mix' ? 'Mezcla' : `${patch.active_level}º ESO`}.`,
+        message: `Nivel de sala cambiado a ${patch.active_level === 'mix' ? 'Mezcla 1.º–4.º' : `${patch.active_level}.º ESO`}.`,
       });
     }
+    broadcastPing(code);
     return data as Room;
   }
 
@@ -240,12 +241,12 @@ export async function updateRoom(
   const next: Room = { ...store.rooms[code], ...patch };
   store.rooms[code] = next;
   if (patch.status === 'paused') {
-    pushDemoEvent(store, code, 'room_paused', { message: 'La profesora ha PAUSADO la misión.' });
+    pushDemoEvent(store, code, 'room_paused', { message: 'La profesora ha PAUSADO la expedición.' });
   } else if (patch.status === 'active' && room.status === 'paused') {
-    pushDemoEvent(store, code, 'room_resumed', { message: 'Misión REANUDADA. ¡Seguid adelante!' });
+    pushDemoEvent(store, code, 'room_resumed', { message: 'Expedición REANUDADA. ¡Adelante!' });
   } else if (patch.active_level) {
     pushDemoEvent(store, code, 'level_changed', {
-      message: `Nivel de sala cambiado a ${patch.active_level === 'mix' ? 'Mezcla' : `${patch.active_level}º ESO`}.`,
+      message: `Nivel de sala cambiado a ${patch.active_level === 'mix' ? 'Mezcla 1.º–4.º' : `${patch.active_level}.º ESO`}.`,
     });
   }
   writeDemoStore(store, code);
@@ -272,6 +273,7 @@ export async function resetRoom(rawCode: string): Promise<void> {
       .eq('room_code', code);
     await supabase.from('rooms').update({ status: 'active' }).eq('code', code);
     await logEvent(code, 'room_reset', { message: 'Partida REINICIADA por la profesora.' });
+    broadcastPing(code);
     return;
   }
 
@@ -317,12 +319,10 @@ export async function joinTeam(
   const code = normalizeRoomCode(rawCode) || 'MATES1';
   await ensureRoom(code);
 
-  const cleanName = opts.name.trim().slice(0, 28) || 'Tripulación Nova';
-  // Give each new team 1 starter shield so they can immediately test the inventory!
+  const cleanName = opts.name.trim().slice(0, 28) || 'Tripulación OrbiX';
   const starterPowerups: PowerupInventory = {
     ...EMPTY_INVENTORY,
     shield: 1,
-    freeze: 1,
   };
 
   if (IS_SUPABASE_CONFIGURED && supabase) {
@@ -349,8 +349,10 @@ export async function joinTeam(
     setMyTeamId(code, team.id);
     await logEvent(code, 'team_joined', {
       teamId: team.id,
-      message: `🚀 ${team.name} ha despegado en la sala.`,
+      teamName: team.name,
+      message: `${team.name} se ha unido a la expedición OrbiX.`,
     });
+    broadcastPing(code);
     return team;
   }
 
@@ -374,7 +376,8 @@ export async function joinTeam(
   store.teams[code] = [...(store.teams[code] ?? []), team];
   pushDemoEvent(store, code, 'team_joined', {
     teamId: team.id,
-    message: `🚀 ${team.name} ha despegado en la sala.`,
+    teamName: team.name,
+    message: `${team.name} se ha unido a la expedición OrbiX.`,
   });
   setMyTeamId(code, team.id);
   writeDemoStore(store, code);
@@ -389,8 +392,10 @@ export async function kickTeam(rawCode: string, teamId: string): Promise<void> {
     await supabase.from('teams').delete().eq('id', teamId);
     await logEvent(code, 'team_kicked', {
       teamId,
-      message: `🚫 ${target?.name ?? 'Equipo'} fue expulsado de la sala.`,
+      teamName: target?.name ?? 'Equipo',
+      message: `${target?.name ?? 'Equipo'} fue expulsado de la sala.`,
     });
+    broadcastPing(code);
     return;
   }
 
@@ -400,7 +405,8 @@ export async function kickTeam(rawCode: string, teamId: string): Promise<void> {
   store.teams[code] = list.filter((t) => t.id !== teamId);
   pushDemoEvent(store, code, 'team_kicked', {
     teamId,
-    message: `🚫 ${target?.name ?? 'Equipo'} fue expulsado de la sala.`,
+    teamName: target?.name ?? 'Equipo',
+    message: `${target?.name ?? 'Equipo'} fue expulsado de la sala.`,
   });
   writeDemoStore(store, code);
 }
@@ -409,12 +415,12 @@ export async function spawnDemoBotTeam(rawCode: string): Promise<Team> {
   const code = normalizeRoomCode(rawCode) || 'MATES1';
   await ensureRoom(code);
 
-  const botNames = ['Los Cuánticos', 'Equipo Alfa', 'Nebulosa X', 'Píxeles 3.14', 'Gatos de Kepler', 'Nova Prime'];
-  const skins: RocketSkin[] = ['retro', 'alien', 'pixel', 'neon', 'cat'];
+  const botNames = ['Los Cuánticos', 'Equipo Alfa', 'Nebulosa X', 'Píxeles 3.14', 'Gatos de Kepler', 'Cometa Sur'];
+  const skins: RocketSkin[] = ['boy', 'girl', 'cat'];
   const trails: TrailColor[] = ['fire', 'plasma', 'rainbow', 'toxic', 'nebula'];
   const existing = await getTeams(code);
   const used = new Set(existing.map((t) => t.name));
-  const name = botNames.find((n) => !used.has(n)) ?? `Bot Orbital ${existing.length + 1}`;
+  const name = botNames.find((n) => !used.has(n)) ?? `Tripulación ${existing.length + 1}`;
   const idx = existing.length;
 
   const botNode = Math.min(8, Math.floor(Math.random() * 5));
@@ -443,7 +449,8 @@ export async function spawnDemoBotTeam(rawCode: string): Promise<Team> {
       .select()
       .single();
     if (error) throw error;
-    await logEvent(code, 'team_joined', { message: `🤖 Tripulación de prueba ${name} conectada.` });
+    await logEvent(code, 'team_joined', { message: `Tripulación de prueba ${name} conectada.` });
+    broadcastPing(code);
     return normalizeTeam(data as Team);
   }
 
@@ -465,7 +472,7 @@ export async function spawnDemoBotTeam(rawCode: string): Promise<Team> {
     updated_at: new Date().toISOString(),
   };
   store.teams[code] = [...(store.teams[code] ?? []), team];
-  pushDemoEvent(store, code, 'team_joined', { message: `🤖 Tripulación de prueba ${name} conectada.` });
+  pushDemoEvent(store, code, 'team_joined', { message: `Tripulación de prueba ${name} conectada.` });
   writeDemoStore(store, code);
   return team;
 }
@@ -482,7 +489,7 @@ export async function submitCorrectAnswer(
   basePoints: number
 ): Promise<{ team: Team; earnedPowerup: PowerupType | null; bonusReason: string | null }> {
   const code = normalizeRoomCode(rawCode);
-  const speedBonus = elapsedMs < 30_000;
+  const speedBonus = elapsedMs < 45_000;
   const teams = await getTeams(code);
   const current = teams.find((t) => t.id === teamId);
   if (!current) throw new Error('Equipo no encontrado');
@@ -497,15 +504,18 @@ export async function submitCorrectAnswer(
   let bonusReason: string | null = null;
   const nextPowerups = { ...current.powerups };
 
-  if (speedBonus || isFirstToStar) {
+  // Guarantee reward on Star 1, speed bonus (<45s), or first solver so Layton dialogues shine!
+  if (speedBonus || isFirstToStar || starNumber === 1) {
     earnedPowerup = randomPowerup();
     nextPowerups[earnedPowerup] = (nextPowerups[earnedPowerup] ?? 0) + 1;
     bonusReason =
       speedBonus && isFirstToStar
-        ? '¡Rápidos (<30 s) y primeros en la estrella!'
+        ? '¡Rápidos y primeros en la estrella!'
         : speedBonus
-          ? '¡Bono de velocidad (<30 s)!'
-          : '¡Primer equipo en esta estrella!';
+          ? '¡Gran velocidad en este reto!'
+          : isFirstToStar
+            ? '¡Primer equipo en conquistar esta estrella!'
+            : '¡Primera misión completada!';
   }
 
   const patch = {
@@ -521,21 +531,24 @@ export async function submitCorrectAnswer(
     updated_at: new Date().toISOString(),
   };
 
+  const msg =
+    nextNode === TOTAL_STARS
+      ? `🏆 ¡${current.name} ha alcanzado la Estrella 10 y completado OrbiX!`
+      : earnedPowerup
+        ? `${current.name} superó la Estrella ${starNumber} y ganó ${POWERUP_META[earnedPowerup].emoji} ${POWERUP_META[earnedPowerup].name}.`
+        : `${current.name} conquistó la Estrella ${starNumber}.`;
+
   if (IS_SUPABASE_CONFIGURED && supabase) {
     const { data, error } = await supabase.from('teams').update(patch).eq('id', teamId).select().single();
     if (error) throw error;
-    const msg =
-      nextNode === TOTAL_STARS
-        ? `🏆 ¡${current.name} ha alcanzado la Estrella 10 y completado la ruta!`
-        : earnedPowerup
-          ? `⭐ ${current.name} superó la Estrella ${starNumber} y ganó ${POWERUP_META[earnedPowerup].emoji} ${POWERUP_META[earnedPowerup].name}.`
-          : `⭐ ${current.name} conquistó la Estrella ${starNumber}.`;
     await logEvent(code, nextNode === TOTAL_STARS ? 'team_finished' : 'star_solved', {
       teamId,
+      teamName: current.name,
       star: starNumber,
       earnedPowerup,
       message: msg,
     });
+    broadcastPing(code);
     return { team: normalizeTeam(data as Team), earnedPowerup, bonusReason };
   }
 
@@ -546,14 +559,9 @@ export async function submitCorrectAnswer(
   }
   const updatedTeam = normalizeTeam({ ...current, ...patch });
   store.teams[code] = (store.teams[code] ?? []).map((t) => (t.id === teamId ? updatedTeam : t));
-  const msg =
-    nextNode === TOTAL_STARS
-      ? `🏆 ¡${current.name} ha alcanzado la Estrella 10 y completado la ruta!`
-      : earnedPowerup
-        ? `⭐ ${current.name} superó la Estrella ${starNumber} y ganó ${POWERUP_META[earnedPowerup].emoji} ${POWERUP_META[earnedPowerup].name}.`
-        : `⭐ ${current.name} conquistó la Estrella ${starNumber}.`;
   pushDemoEvent(store, code, nextNode === TOTAL_STARS ? 'team_finished' : 'star_solved', {
     teamId,
+    teamName: current.name,
     star: starNumber,
     earnedPowerup,
     message: msg,
@@ -579,9 +587,11 @@ export async function recordWrongAnswer(
       .eq('id', teamId);
     await logEvent(code, 'answer_error', {
       teamId,
+      teamName: current.name,
       star: starNumber,
-      message: `⚠️ ${current.name} falló un intento en la Estrella ${starNumber}.`,
+      message: `${current.name} falló un intento en la Estrella ${starNumber}.`,
     });
+    broadcastPing(code);
     return;
   }
 
@@ -591,8 +601,9 @@ export async function recordWrongAnswer(
   );
   pushDemoEvent(store, code, 'answer_error', {
     teamId,
+    teamName: current.name,
     star: starNumber,
-    message: `⚠️ ${current.name} falló un intento en la Estrella ${starNumber}.`,
+    message: `${current.name} falló un intento en la Estrella ${starNumber}.`,
   });
   writeDemoStore(store, code);
 }
@@ -607,7 +618,7 @@ export async function usePowerup(
   const teams = await getTeams(code);
   const attacker = teams.find((t) => t.id === attackerId);
   if (!attacker || (attacker.powerups[powerupType] ?? 0) <= 0) {
-    return { status: 'self', message: 'No tienes ese power-up disponible.' };
+    return { status: 'self', message: 'No tienes ese objeto disponible.' };
   }
 
   const nextAttackerPowerups: PowerupInventory = {
@@ -615,7 +626,6 @@ export async function usePowerup(
     [powerupType]: Math.max(0, attacker.powerups[powerupType] - 1),
   };
 
-  // Self power-up: Hyperspace Jump (+1 star)
   if (powerupType === 'hyperspace') {
     const nextNode = Math.min(TOTAL_STARS, attacker.current_node + 1);
     const patch = {
@@ -624,56 +634,90 @@ export async function usePowerup(
       score: attacker.score + 80,
       updated_at: new Date().toISOString(),
     };
-    const msg = `⚡ ${attacker.name} activó Salto Hiperespacial y avanzó a la Estrella ${nextNode}.`;
+    const msg = `${attacker.name} usó Salto Hiperespacial y avanzó a la Estrella ${nextNode}.`;
     if (IS_SUPABASE_CONFIGURED && supabase) {
       await supabase.from('teams').update(patch).eq('id', attackerId);
-      await logEvent(code, 'powerup_hyperspace', { message: msg, attackerId });
+      await logEvent(code, 'powerup_hyperspace', {
+        attackerId,
+        attackerName: attacker.name,
+        powerupType,
+        powerupName: POWERUP_META[powerupType].name,
+        message: msg,
+      });
+      broadcastPing(code);
     } else {
       const store = readDemoStore();
       store.teams[code] = (store.teams[code] ?? []).map((t) =>
         t.id === attackerId ? normalizeTeam({ ...t, ...patch }) : t
       );
-      pushDemoEvent(store, code, 'powerup_hyperspace', { message: msg, attackerId });
+      pushDemoEvent(store, code, 'powerup_hyperspace', {
+        attackerId,
+        attackerName: attacker.name,
+        powerupType,
+        powerupName: POWERUP_META[powerupType].name,
+        message: msg,
+      });
       writeDemoStore(store, code);
     }
     return { status: 'self', message: msg };
   }
 
-  // Self power-up: Deflector Shield
   if (powerupType === 'shield') {
     const patch = {
       powerups: nextAttackerPowerups,
       shield_active: true,
       updated_at: new Date().toISOString(),
     };
-    const msg = `🛡️ ${attacker.name} activó su Escudo Deflector.`;
+    const msg = `${attacker.name} activó su Escudo Deflector.`;
     if (IS_SUPABASE_CONFIGURED && supabase) {
       await supabase.from('teams').update(patch).eq('id', attackerId);
-      await logEvent(code, 'powerup_shield', { message: msg, attackerId });
+      await logEvent(code, 'powerup_shield', {
+        attackerId,
+        attackerName: attacker.name,
+        powerupType,
+        powerupName: POWERUP_META[powerupType].name,
+        message: msg,
+      });
+      broadcastPing(code);
     } else {
       const store = readDemoStore();
       store.teams[code] = (store.teams[code] ?? []).map((t) =>
         t.id === attackerId ? normalizeTeam({ ...t, ...patch }) : t
       );
-      pushDemoEvent(store, code, 'powerup_shield', { message: msg, attackerId });
+      pushDemoEvent(store, code, 'powerup_shield', {
+        attackerId,
+        attackerName: attacker.name,
+        powerupType,
+        powerupName: POWERUP_META[powerupType].name,
+        message: msg,
+      });
       writeDemoStore(store, code);
     }
     return { status: 'self', message: msg };
   }
 
-  // Offensive sabotages require a rival target
   const target = teams.find((t) => t.id === targetId && t.id !== attackerId);
   if (!target) {
     return { status: 'self', message: 'Elige un equipo rival válido.' };
   }
 
-  // Check if target has an active deflector shield!
   if (target.shield_active) {
-    const msg = `🛡️ ¡${target.name} bloqueó ${POWERUP_META[powerupType].emoji} ${POWERUP_META[powerupType].name} de ${attacker.name} con su Escudo!`;
+    const msg = `¡${target.name} bloqueó ${POWERUP_META[powerupType].name} de ${attacker.name} con su Escudo!`;
+    const payload = {
+      attackerId,
+      attackerName: attacker.name,
+      targetId: target.id,
+      targetName: target.name,
+      powerupType,
+      powerupName: POWERUP_META[powerupType].name,
+      blocked: true,
+      message: msg,
+    };
     if (IS_SUPABASE_CONFIGURED && supabase) {
       await supabase.from('teams').update({ powerups: nextAttackerPowerups }).eq('id', attackerId);
       await supabase.from('teams').update({ shield_active: false }).eq('id', target.id);
-      await logEvent(code, 'sabotage_blocked', { attackerId, targetId: target.id, powerupType, message: msg });
+      await logEvent(code, 'sabotage_blocked', payload);
+      broadcastPing(code);
     } else {
       const store = readDemoStore();
       store.teams[code] = (store.teams[code] ?? []).map((t) => {
@@ -681,13 +725,12 @@ export async function usePowerup(
         if (t.id === target.id) return normalizeTeam({ ...t, shield_active: false });
         return t;
       });
-      pushDemoEvent(store, code, 'sabotage_blocked', { attackerId, targetId: target.id, powerupType, message: msg });
+      pushDemoEvent(store, code, 'sabotage_blocked', payload);
       writeDemoStore(store, code);
     }
     return { status: 'blocked', message: msg };
   }
 
-  // Apply sabotage effect
   const now = Date.now();
   const effect: ActiveEffect =
     powerupType === 'freeze'
@@ -696,12 +739,23 @@ export async function usePowerup(
         ? { type: 'gravity', byTeamName: attacker.name, byTeamId: attackerId, startedAt: now, expiresAt: now + 10_000 }
         : { type: 'asteroids', byTeamName: attacker.name, byTeamId: attackerId, startedAt: now, asteroidsRemaining: 6 };
 
-  const msg = `${POWERUP_META[powerupType].emoji} ${attacker.name} lanzó ${POWERUP_META[powerupType].name} contra ${target.name}.`;
+  const msg = `${attacker.name} lanzó ${POWERUP_META[powerupType].emoji} ${POWERUP_META[powerupType].name} contra ${target.name}.`;
+  const payload = {
+    attackerId,
+    attackerName: attacker.name,
+    targetId: target.id,
+    targetName: target.name,
+    powerupType,
+    powerupName: POWERUP_META[powerupType].name,
+    blocked: false,
+    message: msg,
+  };
 
   if (IS_SUPABASE_CONFIGURED && supabase) {
     await supabase.from('teams').update({ powerups: nextAttackerPowerups }).eq('id', attackerId);
     await supabase.from('teams').update({ active_effect: effect }).eq('id', target.id);
-    await logEvent(code, 'sabotage_fired', { attackerId, targetId: target.id, powerupType, message: msg });
+    await logEvent(code, 'sabotage_fired', payload);
+    broadcastPing(code);
   } else {
     const store = readDemoStore();
     store.teams[code] = (store.teams[code] ?? []).map((t) => {
@@ -709,7 +763,7 @@ export async function usePowerup(
       if (t.id === target.id) return normalizeTeam({ ...t, active_effect: effect });
       return t;
     });
-    pushDemoEvent(store, code, 'sabotage_fired', { attackerId, targetId: target.id, powerupType, message: msg });
+    pushDemoEvent(store, code, 'sabotage_fired', payload);
     writeDemoStore(store, code);
   }
   return { status: 'applied', message: msg };
@@ -719,6 +773,7 @@ export async function clearTeamEffect(rawCode: string, teamId: string): Promise<
   const code = normalizeRoomCode(rawCode);
   if (IS_SUPABASE_CONFIGURED && supabase) {
     await supabase.from('teams').update({ active_effect: null }).eq('id', teamId);
+    broadcastPing(code);
     return;
   }
   const store = readDemoStore();
@@ -744,24 +799,25 @@ export async function adminAdjustPowerup(
   const nextPowerups = { ...target.powerups, [powerupType]: nextVal };
   const msg =
     delta === 'add'
-      ? `🎁 Profesora regaló ${POWERUP_META[powerupType].emoji} ${POWERUP_META[powerupType].name} a ${target.name}.`
-      : `➖ Profesora retiró ${POWERUP_META[powerupType].emoji} ${POWERUP_META[powerupType].name} a ${target.name}.`;
+      ? `Profesora entregó ${POWERUP_META[powerupType].emoji} ${POWERUP_META[powerupType].name} a ${target.name}.`
+      : `Profesora retiró ${POWERUP_META[powerupType].emoji} ${POWERUP_META[powerupType].name} a ${target.name}.`;
 
   if (IS_SUPABASE_CONFIGURED && supabase) {
     await supabase.from('teams').update({ powerups: nextPowerups }).eq('id', teamId);
-    await logEvent(code, 'admin_powerup', { message: msg, teamId, powerupType, delta });
+    await logEvent(code, 'admin_powerup', { message: msg, teamId, targetName: target.name, powerupType, delta });
+    broadcastPing(code);
     return;
   }
   const store = readDemoStore();
   store.teams[code] = (store.teams[code] ?? []).map((t) =>
     t.id === teamId ? { ...t, powerups: nextPowerups, updated_at: new Date().toISOString() } : t
   );
-  pushDemoEvent(store, code, 'admin_powerup', { message: msg, teamId, powerupType, delta });
+  pushDemoEvent(store, code, 'admin_powerup', { message: msg, teamId, targetName: target.name, powerupType, delta });
   writeDemoStore(store, code);
 }
 
 /* ============================================================================
- *  EVENTS & REALTIME SUBSCRIPTIONS
+ *  EVENTS & REALTIME SUBSCRIPTIONS (NO PAGE REFRESH NEEDED)
  * ============================================================================ */
 
 function pushDemoEvent(
@@ -778,7 +834,7 @@ function pushDemoEvent(
     created_at: new Date().toISOString(),
   };
   const existing = store.events[code] ?? [];
-  store.events[code] = [ev, ...existing].slice(0, 60);
+  store.events[code] = [ev, ...existing].slice(0, 80);
 }
 
 export async function getEvents(rawCode: string): Promise<GameEvent[]> {
@@ -789,7 +845,7 @@ export async function getEvents(rawCode: string): Promise<GameEvent[]> {
       .select('*')
       .eq('room_code', code)
       .order('created_at', { ascending: false })
-      .limit(50);
+      .limit(80);
     return (data as GameEvent[]) ?? [];
   }
   const store = readDemoStore();
@@ -815,7 +871,7 @@ export function subscribeRoom(rawCode: string, onChange: () => void): () => void
   const code = normalizeRoomCode(rawCode);
 
   if (IS_SUPABASE_CONFIGURED && supabase) {
-    const channel = supabase
+    const dbChannel = supabase
       .channel(`room:${code}`)
       .on(
         'postgres_changes',
@@ -834,12 +890,17 @@ export function subscribeRoom(rawCode: string, onChange: () => void): () => void
       )
       .subscribe();
 
+    const liveChannel = supabase
+      .channel(`orbix-live:${code}`)
+      .on('broadcast', { event: 'sync' }, onChange)
+      .subscribe();
+
     return () => {
-      supabase?.removeChannel(channel);
+      supabase?.removeChannel(dbChannel);
+      supabase?.removeChannel(liveChannel);
     };
   }
 
-  // Demo Local cross-tab + same-tab subscription
   const localCb = (changedCode: string) => {
     if (changedCode === code) onChange();
   };

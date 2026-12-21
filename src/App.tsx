@@ -7,7 +7,7 @@ import { AdminPage } from './pages/AdminPage';
 export default function App() {
   return (
     <BrowserRouter>
-      <div className="relative min-h-[100dvh] w-full overflow-x-hidden bg-[#070B19] text-slate-100">
+      <div className="relative min-h-[100dvh] w-full overflow-x-hidden bg-[#13162E] text-[#FFF8EB]">
         <StarfieldBackground />
         <Routes>
           <Route path="/" element={<LobbyPage />} />

@@ -20,8 +20,8 @@ create table if not exists public.teams (
   id uuid primary key default gen_random_uuid(),
   room_code text not null references public.rooms(code) on delete cascade,
   name text not null check (char_length(name) between 1 and 32),
-  rocket_skin text not null default 'retro'
-    check (rocket_skin in ('retro', 'alien', 'pixel', 'neon', 'cat')),
+  rocket_skin text not null default 'boy'
+    check (rocket_skin in ('boy', 'girl', 'cat', 'retro', 'alien', 'pixel', 'neon')),
   trail_color text not null default 'fire'
     check (trail_color in ('fire', 'plasma', 'rainbow', 'toxic', 'nebula')),
   current_node integer not null default 0 check (current_node between 0 and 10),

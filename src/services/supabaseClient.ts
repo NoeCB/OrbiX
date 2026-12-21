@@ -9,10 +9,10 @@ export const supabase: SupabaseClient | null = IS_SUPABASE_CONFIGURED
   ? createClient(url, anonKey, {
       realtime: {
         params: {
-          eventsPerSecond: 10,
+          eventsPerSecond: 15,
         },
       },
     })
   : null;
 
-export const ADMIN_PIN: string = (import.meta.env.VITE_ADMIN_PIN?.trim() || '2026');
+export const ADMIN_PIN: string = import.meta.env.VITE_ADMIN_PIN?.trim() || '2900';

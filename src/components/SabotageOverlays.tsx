@@ -44,24 +44,25 @@ export function FreezeOverlay({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-cyan-950/75 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E6091]/72 p-4"
     >
-      {/* Frost border glow */}
-      <div className="animate-frost pointer-events-none absolute inset-0 border-[12px] border-cyan-300/45 shadow-[inset_0_0_120px_rgba(34,211,238,0.6)]" />
+      <div className="animate-frost pointer-events-none absolute inset-0 border-[14px] border-[#A5F3FC]" />
 
       <motion.div
         initial={{ scale: 0.85 }}
         animate={{ scale: 1 }}
-        className="glass-panel relative max-w-sm rounded-3xl border-2 border-cyan-300/70 p-7 text-center shadow-[0_0_50px_rgba(34,211,238,0.4)]"
+        className="card-cream relative max-w-sm rounded-3xl p-7 text-center"
       >
-        <Snowflake className="mx-auto mb-3 h-14 w-14 animate-spin text-cyan-200" style={{ animationDuration: '7s' }} />
-        <h2 className="font-orbitron text-2xl font-extrabold text-cyan-100">
+        <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border-[3px] border-[#1F1B2E] bg-[#72DDF7]">
+          <Snowflake className="h-10 w-10 animate-spin text-[#1F1B2E]" style={{ animationDuration: '6s' }} />
+        </div>
+        <h2 className="font-game text-3xl font-bold text-[#1F1B2E]">
           ¡CONGELADOS!
         </h2>
-        <p className="mt-2 text-sm text-cyan-50/90">
-          <strong>{effect.byTeamName}</strong> ha lanzado un Rayo Congelador sobre vuestra nave.
+        <p className="mt-2 text-sm font-bold text-[#3B3552]">
+          <strong>{effect.byTeamName}</strong> os lanzó un Rayo Congelador.
         </p>
-        <div className="mt-5 font-orbitron text-5xl font-extrabold text-white">
+        <div className="mt-4 inline-block rounded-2xl border-[3px] border-[#1F1B2E] bg-[#1B2040] px-6 py-2 font-game text-5xl font-bold text-[#72DDF7]">
           {remaining}s
         </div>
       </motion.div>
@@ -81,9 +82,9 @@ export function AsteroidOverlay({
     return Array.from({ length: count }, (_, i) => ({
       id: i,
       xPct: 14 + ((i * 15) % 72) + Math.random() * 6,
-      yPct: 18 + ((i * 23) % 58) + Math.random() * 5,
-      size: 64 + (i % 3) * 14,
-      speedSec: 2.8 + (i % 4) * 0.65,
+      yPct: 20 + ((i * 22) % 55) + Math.random() * 5,
+      size: 68 + (i % 3) * 14,
+      speedSec: 2.6 + (i % 4) * 0.65,
       rotation: (i * 55) % 360,
     }));
   }, [effect.startedAt, effect.asteroidsRemaining]);
@@ -94,9 +95,7 @@ export function AsteroidOverlay({
     astroSound.playAsteroidHit();
     setAliveIds((prev) => {
       const next = prev.filter((x) => x !== id);
-      if (next.length === 0) {
-        setTimeout(onCleared, 180);
-      }
+      if (next.length === 0) setTimeout(onCleared, 160);
       return next;
     });
   };
@@ -106,21 +105,19 @@ export function AsteroidOverlay({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 overflow-hidden bg-slate-950/65 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 overflow-hidden bg-[#13162E]/65"
     >
-      {/* Top Warning Banner */}
-      <div className="pointer-events-none absolute inset-x-0 top-6 flex justify-center px-4">
-        <div className="rounded-2xl border border-amber-400/70 bg-amber-950/90 px-5 py-3 text-center shadow-[0_0_30px_rgba(251,191,36,0.4)]">
-          <div className="font-orbitron text-sm font-bold text-amber-200 sm:text-base">
-            ☄️ ¡LLUVIA DE ASTEROIDES DE {effect.byTeamName.toUpperCase()}!
+      <div className="pointer-events-none absolute inset-x-0 top-5 flex justify-center px-4">
+        <div className="card-cream rounded-2xl px-5 py-3 text-center">
+          <div className="font-game text-sm font-bold text-[#1F1B2E] sm:text-base">
+            ☄️ ¡Lluvia de asteroides de {effect.byTeamName}!
           </div>
-          <div className="mt-0.5 font-mono text-xs text-amber-100">
-            Haz clic en los <strong>{aliveIds.length}</strong> asteroides restantes para despejar la nave
+          <div className="text-xs font-bold text-[#5C5368]">
+            Pulsa los <strong className="text-[#C94242]">{aliveIds.length}</strong> asteroides para despejar la nave
           </div>
         </div>
       </div>
 
-      {/* Floating Clickable Asteroids */}
       <AnimatePresence>
         {initialRocks
           .filter((r) => aliveIds.includes(r.id))
@@ -133,17 +130,16 @@ export function AsteroidOverlay({
               animate={{
                 scale: 1,
                 opacity: 1,
-                x: [0, 26, -20, 0],
-                y: [0, -22, 18, 0],
+                x: [0, 24, -18, 0],
+                y: [0, -20, 16, 0],
                 rotate: [rock.rotation, rock.rotation + 360],
               }}
-              exit={{ scale: 1.6, opacity: 0 }}
+              exit={{ scale: 1.7, opacity: 0 }}
               transition={{
                 x: { duration: rock.speedSec, repeat: Infinity, ease: 'easeInOut' },
                 y: { duration: rock.speedSec * 1.15, repeat: Infinity, ease: 'easeInOut' },
-                rotate: { duration: rock.speedSec * 2.5, repeat: Infinity, ease: 'linear' },
+                rotate: { duration: rock.speedSec * 2.4, repeat: Infinity, ease: 'linear' },
                 scale: { duration: 0.2 },
-                opacity: { duration: 0.2 },
               }}
               aria-label="Destruir asteroide"
               style={{
@@ -155,17 +151,17 @@ export function AsteroidOverlay({
               }}
               className="flex cursor-crosshair items-center justify-center rounded-full focus:outline-none"
             >
-              <svg viewBox="0 0 80 80" className="h-full w-full drop-shadow-[0_0_16px_rgba(251,146,60,0.65)]">
+              <svg viewBox="0 0 80 80" className="char-sticker h-full w-full">
                 <path
                   d="M22 14 L46 8 L68 24 L72 48 L56 68 L30 72 L10 54 L12 28 Z"
-                  fill="#57534e"
-                  stroke="#fb923c"
-                  strokeWidth="3"
+                  fill="#8D8076"
+                  stroke="#1F1B2E"
+                  strokeWidth="4"
+                  strokeLinejoin="round"
                 />
-                <circle cx="32" cy="30" r="8" fill="#44403c" />
-                <circle cx="52" cy="46" r="6" fill="#292524" />
-                <circle cx="34" cy="54" r="5" fill="#44403c" />
-                <circle cx="48" cy="24" r="4" fill="#78716c" />
+                <circle cx="32" cy="30" r="8" fill="#6B5F56" />
+                <circle cx="52" cy="46" r="6" fill="#544A42" />
+                <circle cx="34" cy="54" r="5" fill="#6B5F56" />
               </svg>
             </motion.button>
           ))}
@@ -180,15 +176,17 @@ export function GlobalPauseOverlay() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/82 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0C1B]/80 p-4"
     >
-      <div className="glass-panel neon-border-amber max-w-sm rounded-3xl p-7 text-center">
-        <Pause className="mx-auto mb-3 h-12 w-12 text-amber-300" />
-        <h2 className="font-orbitron text-2xl font-extrabold text-amber-200">
-          MISIÓN EN PAUSA
+      <div className="card-cream max-w-sm rounded-3xl p-7 text-center">
+        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border-[3px] border-[#1F1B2E] bg-[#FFD166]">
+          <Pause className="h-8 w-8 text-[#1F1B2E]" />
+        </div>
+        <h2 className="font-game text-2xl font-bold text-[#1F1B2E]">
+          ¡Misión en pausa!
         </h2>
-        <p className="mt-2 text-sm text-slate-200">
-          ¡Atención a la pizarra! La profesora reanudará los tableros en un momento.
+        <p className="mt-2 text-sm font-bold text-[#3B3552]">
+          Ojos a la pizarra: la profesora reanudará los tableros en un instante.
         </p>
       </div>
     </motion.div>
@@ -200,12 +198,12 @@ export function SabotageToast({ message }: { message: string | null }) {
     <AnimatePresence>
       {message && (
         <motion.div
-          initial={{ opacity: 0, y: -24, scale: 0.94 }}
+          initial={{ opacity: 0, y: -24, scale: 0.92 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -18, scale: 0.96 }}
-          className="pointer-events-none fixed left-1/2 top-4 z-50 w-[92vw] max-w-md -translate-x-1/2"
+          exit={{ opacity: 0, y: -18, scale: 0.95 }}
+          className="pointer-events-none fixed left-1/2 top-20 z-50 w-[92vw] max-w-md -translate-x-1/2"
         >
-          <div className="glass-panel neon-border-amber rounded-2xl px-4 py-3 text-center font-heading text-xs font-bold text-white shadow-2xl sm:text-sm">
+          <div className="card-cream rounded-2xl px-4 py-2.5 text-center font-game text-xs font-bold text-[#1F1B2E] sm:text-sm">
             {message}
           </div>
         </motion.div>
