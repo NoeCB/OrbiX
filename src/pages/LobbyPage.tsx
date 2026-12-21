@@ -6,8 +6,6 @@ import {
   Rocket,
   Volume2,
   VolumeX,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
 import {
   CHARACTERS,
@@ -16,7 +14,6 @@ import {
   TrailColor,
 } from '../types/astro';
 import { SINGLE_ROOM_CODE, joinTeam } from '../services/gameBackend';
-import { IS_SUPABASE_CONFIGURED } from '../services/supabaseClient';
 import { astroSound } from '../utils/sound';
 import { LaunchCinematic } from '../components/LaunchCinematic';
 
@@ -103,11 +100,6 @@ export function LobbyPage() {
         animate={{ opacity: 1, y: 0 }}
         className="mb-5 text-center sm:mb-6"
       >
-        <div className="mb-2 inline-flex items-center gap-2 rounded-full border-2 border-[#1F1B2E] bg-[#FFD166] px-4 py-1 font-game text-xs font-bold text-[#1F1B2E] shadow-[0_3px_0_#B58112]">
-          {IS_SUPABASE_CONFIGURED ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-          {IS_SUPABASE_CONFIGURED ? 'Multijugador en vivo' : 'Modo Demo Local'}
-        </div>
-
         <h1
           className="font-game text-5xl font-bold tracking-tight text-[#FFF8EB] sm:text-6xl"
           style={{ textShadow: '0 6px 0 #0A0C1B' }}
